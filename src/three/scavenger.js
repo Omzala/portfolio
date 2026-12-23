@@ -24,8 +24,8 @@ const approach = (value, target, rate, dt) => value + (target - value) * (1 - Ma
 // Whether a sphere of `radius` at offset (dx, dy, dz) from the ship touches the hull.
 const touches = (dx, dy, dz, radius) => (dx / (HULL.x + radius)) ** 2 + (dy / (HULL.y + radius)) ** 2 + (dz / (HULL.z + radius)) ** 2 < 1;
 const tones = {
-  cyan: new THREE.Color(0x5be7da), orange: new THREE.Color(0xff6a2b), gold: new THREE.Color(0xffc14d), white: new THREE.Color(0xf3f0e8),
-  red: new THREE.Color(0xff4455), calm: new THREE.Color(0xdfe8ff), danger: new THREE.Color(0xff5a46), aim: new THREE.Color(0x5be7da),
+  cyan: new THREE.Color(0x8ecdf0), orange: new THREE.Color(0xf0745a), gold: new THREE.Color(0xffcf7d), white: new THREE.Color(0xf3f0e8),
+  red: new THREE.Color(0xff4455), calm: new THREE.Color(0xdfe8ff), danger: new THREE.Color(0xff5a46), aim: new THREE.Color(0x8ecdf0),
 };
 const powerTones = Object.fromEntries(Object.entries(POWERS).map(([type, power]) => [type, new THREE.Color(power.color)]));
 

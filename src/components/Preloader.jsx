@@ -1,42 +1,55 @@
-import { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
-import { ease } from './ui.jsx';
-import { introReady } from '../lib/intro.js';
+import { useEffect, useRef } from 'react';
+import { motion, usePresence } from 'framer-motion';
+import { Helmet } from './RaccoonArt.jsx';
+import { introReady, onIntroProgress } from '../lib/intro.js';
 
-const LINES = ['Fuelling the rocket', 'Waking Bandit up', 'Plotting a course'];
-const DURATION = 1300;
-// The longest the countdown holds at 000 for the 3D scenes and fonts before it starts anyway.
-const MAX_WAIT = 2500;
-
-// A short launch countdown that lifts away like a curtain. It holds at 000 while the scenes behind it
-// compile, then counts on a quiet main thread so every frame of the intro and the reveal lands.
+// The curtain is the night before the scene is lit. A thread of light grows along the horizon as the 3D
+// scenes finish loading, with Bandit riding its tip; then the dark parts above and below it.
 export default function Preloader({ onDone }) {
-  const [count, setCount] = useState(0);
-  const bar = useRef(null);
+  const [present, remove] = usePresence();
+  const root = useRef(null);
+  const line = useRef(null);
+  const rider = useRef(null);
+
   useEffect(() => {
-    let live = true;
-    let raf = 0;
-    let timer = 0;
-    introReady(MAX_WAIT).then(() => {
+    let raf = 0, live = true, shown = 0, target = 0.12, last = performance.now(), full = false;
+    const stop = onIntroProgress(share => { target = Math.max(target, 0.12 + share * 0.8); });
+    introReady().then(() => { target = 1; full = true; });
+    const tick = now => {
       if (!live) return;
-      // The bar runs on the compositor (easeOutCubic, like the count), so it never stutters.
-      bar.current.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: DURATION, easing: 'cubic-bezier(0.33, 1, 0.68, 1)', fill: 'forwards' });
-      const start = performance.now();
-      raf = requestAnimationFrame(function tick(now) {
-        const t = Math.min(Math.max((now - start) / DURATION, 0), 1);
-        setCount(Math.round((1 - Math.pow(1 - t, 3)) * 100));
-        if (t < 1) raf = requestAnimationFrame(tick);
-        else timer = setTimeout(onDone, 180);
-      });
-    });
-    return () => { live = false; cancelAnimationFrame(raf); clearTimeout(timer); };
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      // Creeps between jobs so it never looks stuck, and always runs the last stretch at a steady pace.
+      if (!full) target = Math.min(0.94, target + dt * 0.02);
+      shown += Math.min((target - shown) * (1 - Math.exp(-5 * dt)), dt * 1.5);
+      if (full && shown > 0.995) shown = 1;
+      line.current.style.transform = `scaleX(${shown})`;
+      rider.current.style.transform = `translate3d(${shown * 100}vw, 0, 0)`;
+      if (shown === 1) onDone();
+      else raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { live = false; stop(); cancelAnimationFrame(raf); };
   }, [onDone]);
-  // `transform` (rather than `y`) lets the curtain lift as a compositor animation.
-  return <motion.div className="preloader" role="status" aria-label="Loading" initial={{ transform: 'translateY(0%)' }} exit={{ transform: 'translateY(-100%)', transition: { duration: 0.9, ease } }}>
-    <div className="preloader-inner">
-      <span className="preloader-line">{LINES[Math.min(Math.floor(count / 34), LINES.length - 1)]}…</span>
-      <span className="preloader-count">{String(count).padStart(3, '0')}</span>
+
+  // Both halves move on the compositor, so the reveal is smooth while the scene behind it starts up.
+  useEffect(() => {
+    if (present) return undefined;
+    const timing = { duration: 1150, easing: 'cubic-bezier(0.76, 0, 0.18, 1)', fill: 'forwards' };
+    const [above, below] = root.current.querySelectorAll('.curtain');
+    above.animate([{ transform: 'none' }, { transform: 'translateY(-101%)' }], timing);
+    below.animate([{ transform: 'none' }, { transform: 'translateY(101%)' }], timing);
+    root.current.querySelector('.thread').animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, duration: 700 });
+    const timer = setTimeout(remove, 1170);
+    return () => clearTimeout(timer);
+  }, [present, remove]);
+
+  return <motion.div className="preloader" role="status" aria-label="Loading" ref={root}>
+    <i className="curtain curtain-above" /><i className="curtain curtain-below" />
+    <div className="thread">
+      <i className="thread-line" ref={line} />
+      <span className="thread-rider" ref={rider}><Helmet size={44} /></span>
+      <span className="thread-label">Preparing for launch</span>
     </div>
-    <div className="preloader-bar" ref={bar} />
   </motion.div>;
 }

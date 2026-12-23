@@ -57,14 +57,14 @@ function seeded(seed) {
 // The Trash Panda: Bandit's mothership. A raccoon-faced bridge, a turning habitat ring, a ringed tail
 // boom, a radar dish, swept wings with engine pods and a hangar that beams scrap up out of space.
 function buildMothership(textures) {
-  const hull = mat(0x4a4760, { roughness: 0.34, metalness: 0.55 });
-  const hullDark = mat(0x26252f, { roughness: 0.38, metalness: 0.6 });
-  const panel = mat(0x625e78, { roughness: 0.45, metalness: 0.45 });
-  const fur = mat(0x9b97aa, { roughness: 0.8, metalness: 0 });
-  const furDark = mat(0x5a566a, { roughness: 0.85, metalness: 0 });
-  const mask = mat(0x17161d, { roughness: 0.45, metalness: 0.2 });
+  const hull = mat(0xe6e4ec, { roughness: 0.32, metalness: 0.12 });
+  const hullDark = mat(0x262f66, { roughness: 0.4, metalness: 0.25 });
+  const panel = mat(0xb9bdd8, { roughness: 0.45, metalness: 0.2 });
+  const fur = mat(0x918da8, { roughness: 0.8, metalness: 0 });
+  const furDark = mat(0x4b4766, { roughness: 0.85, metalness: 0 });
+  const mask = mat(0x25223c, { roughness: 0.45, metalness: 0.2 });
   const white = mat(0xeeebf3, { roughness: 0.7, metalness: 0 });
-  const orange = mat(0xff6a2b, { roughness: 0.4, metalness: 0.1, emissive: 0x551600, emissiveIntensity: 0.6 });
+  const madder = mat(0xc8382b, { roughness: 0.4, metalness: 0.05 });
   const sphere = new THREE.SphereGeometry(1, 32, 20);
   const halo = (color, size) => {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: textures.glow(color), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -76,16 +76,16 @@ function buildMothership(textures) {
   const body = new THREE.Group();
   root.add(body);
 
-  // Hull with orange bands, panel seams, a raised top deck and a keel
+  // Hull with madder bands, panel seams, a raised top deck and a keel
   const shell = new THREE.Group();
   shell.scale.set(1, FLAT_Y, FLAT_Z);
   body.add(shell);
   add(shell, new THREE.LatheGeometry(HULL.map(([r, a]) => new THREE.Vector2(r, a)), 64), hull, { r: [0, 0, -Math.PI / 2] });
-  [[-2.3, 0.08], [-3.0, 0.06], [2.0, 0.06]].forEach(([x, tube]) => add(shell, new THREE.TorusGeometry(radiusAt(x) + 0.02, tube, 10, 64), orange, { p: [x, 0, 0], r: [0, Math.PI / 2, 0] }));
+  [[-2.3, 0.08], [-3.0, 0.06], [2.0, 0.06]].forEach(([x, tube]) => add(shell, new THREE.TorusGeometry(radiusAt(x) + 0.02, tube, 10, 64), madder, { p: [x, 0, 0], r: [0, Math.PI / 2, 0] }));
   [-1.4, -0.5, 1.2, 2.7].forEach(x => add(shell, new THREE.TorusGeometry(radiusAt(x) + 0.004, 0.014, 6, 64), hullDark, { p: [x, 0, 0], r: [0, Math.PI / 2, 0] }));
   const deckY = topAt(-0.8) - 0.02;
   add(body, new RoundedBoxGeometry(3.6, 0.16, 1.9, 3, 0.07), panel, { p: [-0.8, deckY, 0] });
-  [-1, 1].forEach(side => add(body, new THREE.BoxGeometry(3.3, 0.05, 0.08), orange, { p: [-0.8, deckY + 0.08, side * 0.82] }));
+  [-1, 1].forEach(side => add(body, new THREE.BoxGeometry(3.3, 0.05, 0.08), madder, { p: [-0.8, deckY + 0.08, side * 0.82] }));
   add(body, new RoundedBoxGeometry(2.8, 0.2, 1.7, 3, 0.08), hullDark, { p: [-0.3, -topAt(-0.3) + 0.04, 0] });
   const random = seeded(7);
   for (let i = 0; i < 12; i++) {
@@ -97,8 +97,8 @@ function buildMothership(textures) {
   const radar = new THREE.Group();
   radar.position.set(-2.25, deckY + 0.5, 0);
   add(body, new THREE.CylinderGeometry(0.04, 0.06, 0.46, 10), hullDark, { p: [-2.25, deckY + 0.3, 0] });
-  add(radar, new THREE.SphereGeometry(0.4, 24, 8, 0, Math.PI * 2, 0, 0.95), new THREE.MeshStandardMaterial({ color: 0x8f8aa6, roughness: 0.35, metalness: 0.6, side: THREE.DoubleSide }), { r: [0, 0, -Math.PI / 2 - 0.35] });
-  add(radar, new THREE.CylinderGeometry(0.015, 0.015, 0.34, 6), orange, { p: [0.17, 0.06, 0], r: [0, 0, Math.PI / 2 - 0.35] });
+  add(radar, new THREE.SphereGeometry(0.4, 24, 8, 0, Math.PI * 2, 0, 0.95), new THREE.MeshStandardMaterial({ color: 0xe6e4ec, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide }), { r: [0, 0, -Math.PI / 2 - 0.35] });
+  add(radar, new THREE.CylinderGeometry(0.015, 0.015, 0.34, 6), madder, { p: [0.17, 0.06, 0], r: [0, 0, Math.PI / 2 - 0.35] });
   body.add(radar);
 
   // Chase lights running down both deck edges
@@ -109,7 +109,7 @@ function buildMothership(textures) {
     [-1, 1].forEach((side, s) => {
       place.makeTranslation(0.9 - i * 0.34, deckY + 0.04, side * 0.97);
       chase.setMatrixAt(i * 2 + s, place);
-      chase.setColorAt(i * 2 + s, new THREE.Color(0x3a1a10));
+      chase.setColorAt(i * 2 + s, new THREE.Color(0x5a2a30));
     });
   }
   body.add(chase);
@@ -122,9 +122,9 @@ function buildMothership(textures) {
     }
   }
   const windows = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.075, 0.04), new THREE.MeshBasicMaterial({ toneMapped: false }), ports.length);
-  const cyanPort = new THREE.Color(0x5be7da);
-  const warmPort = new THREE.Color(0xffc27a);
-  const dimPort = new THREE.Color(0x24303a);
+  const cyanPort = new THREE.Color(0xffd49a);
+  const warmPort = new THREE.Color(0xffefd2);
+  const dimPort = new THREE.Color(0x3a4378);
   ports.forEach(([x, y, side], i) => {
     place.makeRotationX(side * y * 0.8).setPosition(x, y, side * (sideAt(x, y) + 0.012));
     windows.setMatrixAt(i, place);
@@ -136,8 +136,8 @@ function buildMothership(textures) {
   const ring = new THREE.Group();
   ring.position.x = 0.35;
   add(ring, new THREE.TorusGeometry(2.3, 0.13, 14, 96), hullDark, { r: [0, Math.PI / 2, 0] });
-  add(ring, new THREE.TorusGeometry(2.3, 0.05, 8, 96), orange, { p: [0.13, 0, 0], r: [0, Math.PI / 2, 0] });
-  add(ring, new THREE.TorusGeometry(2.43, 0.025, 6, 96), glow(0x5be7da), { r: [0, Math.PI / 2, 0] });
+  add(ring, new THREE.TorusGeometry(2.3, 0.05, 8, 96), madder, { p: [0.13, 0, 0], r: [0, Math.PI / 2, 0] });
+  add(ring, new THREE.TorusGeometry(2.43, 0.025, 6, 96), glow(0xb9cbff), { r: [0, Math.PI / 2, 0] });
   for (let i = 0; i < 4; i++) {
     const spoke = new THREE.Group();
     spoke.rotation.x = Math.PI / 4 + (i * Math.PI) / 2;
@@ -149,12 +149,12 @@ function buildMothership(textures) {
 
   // Hangar bay under the keel, its tractor beam, and scrap on its way up
   const bayY = -topAt(-0.3) - 0.08;
-  add(body, new THREE.BoxGeometry(1.7, 0.05, 0.7), glow(0x5be7da), { p: [-0.3, bayY, 0] });
-  const beam = add(body, new THREE.ConeGeometry(1.3, 2.2, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0x5be7da, alphaMap: textures.fade, transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }), { p: [-0.3, bayY - 1.1, 0] });
+  add(body, new THREE.BoxGeometry(1.7, 0.05, 0.7), glow(0xcfdcff), { p: [-0.3, bayY, 0] });
+  const beam = add(body, new THREE.ConeGeometry(1.3, 2.2, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0xa9bdff, alphaMap: textures.fade, transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }), { p: [-0.3, bayY - 1.1, 0] });
   const nutGeometry = new THREE.TorusGeometry(0.11, 0.045, 6, 6);
-  const nutMaterial = mat(0x5be7da, { roughness: 0.25, metalness: 0.6, emissive: 0x5be7da, emissiveIntensity: 0.6 });
+  const nutMaterial = mat(0xffd49a, { roughness: 0.25, metalness: 0.5, emissive: 0xe0a050, emissiveIntensity: 0.5 });
   const scrap = Array.from({ length: 7 }, (_, i) => ({ mesh: add(body, nutGeometry, nutMaterial), phase: i / 7, angle: i * 2.4 }));
-  const bayLight = new THREE.PointLight(0x5be7da, 10, 6, 1.6);
+  const bayLight = new THREE.PointLight(0xa9bdff, 10, 6, 1.6);
   bayLight.position.set(-0.3, bayY - 0.6, 0);
   body.add(bayLight);
 
@@ -173,12 +173,12 @@ function buildMothership(textures) {
     add(ear, new THREE.ConeGeometry(0.16, 0.4, 14), mask, { p: [0.1, -0.05, 0] });
     bridge.add(ear);
     add(bridge, sphere, white, { p: [0.62, 0.36, side * 0.34], r: [side * 0.3, 0, 0], s: [0.3, 0.1, 0.14] });
-    eyes.push(add(bridge, sphere, glow(0x5be7da), { p: [0.98, 0.12, side * 0.29], s: [0.09, 0.12, 0.12] }));
+    eyes.push(add(bridge, sphere, glow(0xffe3b0), { p: [0.98, 0.12, side * 0.29], s: [0.09, 0.12, 0.12] }));
     const antenna = new THREE.Group();
     antenna.position.set(-0.55, 0.35, side * 0.22);
     antenna.rotation.z = 0.55;
     add(antenna, new THREE.CylinderGeometry(0.014, 0.02, 0.85, 6), hullDark, { p: [0, 0.42, 0] });
-    const tip = halo(side < 0 ? 'rgba(255,106,43,1)' : 'rgba(255,194,122,1)', 0.45);
+    const tip = halo(side < 0 ? 'rgba(240,86,58,1)' : 'rgba(255,212,154,1)', 0.45);
     tip.position.y = 0.86;
     antenna.add(tip);
     beacons.push(tip);
@@ -217,19 +217,19 @@ function buildMothership(textures) {
     unit.position.set(x, y, z);
     unit.scale.setScalar(size);
     add(unit, new THREE.CylinderGeometry(0.4, 0.5, 0.62, 28), hullDark, { r: [0, 0, Math.PI / 2] });
-    add(unit, new THREE.TorusGeometry(0.42, 0.06, 10, 32), orange, { p: [-0.3, 0, 0], r: [0, Math.PI / 2, 0] });
+    add(unit, new THREE.TorusGeometry(0.42, 0.06, 10, 32), madder, { p: [-0.3, 0, 0], r: [0, Math.PI / 2, 0] });
     const flame = new THREE.Group();
     flame.position.x = -0.32;
-    add(flame, new THREE.ConeGeometry(0.33, 1.5, 24), glow(0xff7a33), { p: [-0.75, 0, 0], r: [0, 0, Math.PI / 2] });
-    add(flame, new THREE.ConeGeometry(0.17, 0.85, 18), glow(0xffe0a8), { p: [-0.42, 0, 0], r: [0, 0, Math.PI / 2] });
+    add(flame, new THREE.ConeGeometry(0.33, 1.5, 24), glow(0xf27a5c), { p: [-0.75, 0, 0], r: [0, 0, Math.PI / 2] });
+    add(flame, new THREE.ConeGeometry(0.17, 0.85, 18), glow(0xfff0d2), { p: [-0.42, 0, 0], r: [0, 0, Math.PI / 2] });
     unit.add(flame);
     flames.push(flame);
     const trail = new THREE.Group();
     trail.position.x = -0.4;
-    add(trail, new THREE.ConeGeometry(0.42, 4.5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xff8a4c, alphaMap: textures.fadeBase, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }), { p: [-2.25, 0, 0], r: [0, 0, Math.PI / 2] });
+    add(trail, new THREE.ConeGeometry(0.42, 4.5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xf5a08a, alphaMap: textures.fadeBase, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }), { p: [-2.25, 0, 0], r: [0, 0, Math.PI / 2] });
     unit.add(trail);
     trails.push(trail);
-    const glowSprite = halo('rgba(255,140,60,1)', 1.9);
+    const glowSprite = halo('rgba(245,150,120,1)', 1.9);
     glowSprite.position.x = -0.5;
     unit.add(glowSprite);
     halos.push(glowSprite);
@@ -246,18 +246,18 @@ function buildMothership(textures) {
     wing.scale.z = side;
     wing.rotation.x = side * -0.1;
     add(wing, wingGeometry, hull, { p: [0, 0.04, 0], r: [Math.PI / 2, 0, 0] });
-    add(wing, new THREE.BoxGeometry(2.0, 0.05, 0.07), orange, { p: [-1.6, 0.07, 0.25] });
+    add(wing, new THREE.BoxGeometry(2.0, 0.05, 0.07), madder, { p: [-1.6, 0.07, 0.25] });
     add(wing, new THREE.CylinderGeometry(0.22, 0.24, 1.3, 20), hullDark, { p: [-2.75, 0, 1.55], r: [0, 0, Math.PI / 2] });
     add(wing, new THREE.SphereGeometry(0.22, 20, 14), panel, { p: [-2.1, 0, 1.55], s: [1.3, 1, 1] });
     engine(wing, -3.45, 0, 1.55, 0.5);
-    const light = halo(side < 0 ? 'rgba(255,106,43,1)' : 'rgba(91,231,218,1)', 0.8);
+    const light = halo(side < 0 ? 'rgba(240,86,58,1)' : 'rgba(169,216,234,1)', 0.8);
     light.position.set(-1.85, 0, 1.55);
     wing.add(light);
     navLights.push(light);
     body.add(wing);
   });
   [[-3.3, 0, 0, 1], [-3.05, -0.2, -0.75, 0.7], [-3.05, -0.2, 0.75, 0.7]].forEach(([x, y, z, size]) => engine(body, x, y, z, size));
-  const sternLight = new THREE.PointLight(0xff7a33, 12, 6, 1.6);
+  const sternLight = new THREE.PointLight(0xf5a08a, 12, 6, 1.6);
   sternLight.position.set(-4, 0.3, 0);
   body.add(sternLight);
 
@@ -273,19 +273,19 @@ function buildShuttle(textures) {
   const model = new THREE.Group();
   group.add(model);
   const hull = mat(0xf3f0e8, { roughness: 0.3, metalness: 0.35 });
-  const orange = mat(0xff6a2b, { roughness: 0.4, emissive: 0x4a1200, emissiveIntensity: 0.5 });
+  const madder = mat(0xc8382b, { roughness: 0.4 });
   const profile = [[0, -0.62], [0.17, -0.56], [0.23, -0.2], [0.21, 0.22], [0.11, 0.55], [0, 0.66]].map(([x, y]) => new THREE.Vector2(x, y));
   add(model, new THREE.LatheGeometry(profile, 24), hull, { r: [Math.PI / 2, 0, 0] });
-  add(model, new THREE.TorusGeometry(0.22, 0.03, 8, 24), orange, { p: [0, 0, 0.05] });
+  add(model, new THREE.TorusGeometry(0.22, 0.03, 8, 24), madder, { p: [0, 0, 0.05] });
   for (let i = 0; i < 3; i++) {
     const angle = Math.PI / 2 + (i * Math.PI * 2) / 3;
-    add(model, new THREE.BoxGeometry(0.22, 0.03, 0.3), orange, { p: [Math.cos(angle) * 0.26, Math.sin(angle) * 0.26, -0.42], r: [0, 0, angle] });
+    add(model, new THREE.BoxGeometry(0.22, 0.03, 0.3), madder, { p: [Math.cos(angle) * 0.26, Math.sin(angle) * 0.26, -0.42], r: [0, 0, angle] });
   }
-  add(model, new THREE.SphereGeometry(0.12, 16, 10), new THREE.MeshStandardMaterial({ color: 0x5be7da, roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.6 }), { p: [0, 0.15, 0.12] });
+  add(model, new THREE.SphereGeometry(0.12, 16, 10), new THREE.MeshStandardMaterial({ color: 0x7f93d2, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.75 }), { p: [0, 0.15, 0.12] });
   const flame = new THREE.Group();
   flame.position.z = -0.62;
-  add(flame, new THREE.ConeGeometry(0.11, 0.5, 12), glow(0xff7a33), { p: [0, 0, -0.25], r: [-Math.PI / 2, 0, 0] });
-  const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: textures.glow('rgba(255,140,60,1)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  add(flame, new THREE.ConeGeometry(0.11, 0.5, 12), glow(0xf27a5c), { p: [0, 0, -0.25], r: [-Math.PI / 2, 0, 0] });
+  const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: textures.glow('rgba(245,150,120,1)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   flare.scale.setScalar(0.8);
   flame.add(flare);
   model.add(flame);
@@ -300,7 +300,7 @@ function buildStreaks(count) {
     const front = Math.random() < 0.12;
     const streak = { x: rand(-24, 24), y: rand(-9, 9), z: front ? rand(3.5, 7) : rand(-24, -4), length: rand(0.6, 2.6), pace: rand(0.6, 1.4) };
     const tint = (front ? 0.35 : 0.9) * (0.4 + Math.random() * 0.6);
-    colors.set([0, 0, 0, 0.75 * tint, 0.95 * tint, tint], i * 6);
+    colors.set([0, 0, 0, 0.78 * tint, 0.84 * tint, tint], i * 6);
     return streak;
   });
   const geometry = new THREE.BufferGeometry();
@@ -320,11 +320,10 @@ function buildStreaks(count) {
 }
 
 const YAW = Math.PI + 0.45;
-const pad = value => String(value).padStart(6, '0').replace(/(\d{3})(\d{3})/, '$1 $2');
 
 // A self-contained scene for the mothership band. It reads where its host sits on screen, so the ship
 // glides across as the page scrolls past, and writes live telemetry into the given elements.
-export function createMothership(host, { speed: speedLabel, scrap: scrapLabel } = {}) {
+export function createMothership(host, { onSpeed, onScrap } = {}) {
   const stage = createStage(host, { maxPixelRatio: 1.5, reflections: true });
   if (!stage) return null;
   const { renderer, scene, dispose } = stage;
@@ -350,16 +349,6 @@ export function createMothership(host, { speed: speedLabel, scrap: scrapLabel } 
 
   const streaks = buildStreaks(200);
   scene.add(streaks.lines);
-
-  // A distant teal world drifting by in the bottom corner, with a thin atmosphere and a ring.
-  const world = new THREE.Group();
-  world.position.set(18, -9, -36);
-  world.add(new THREE.Mesh(new THREE.SphereGeometry(5.2, 48, 32), mat(0x1d5c66, { roughness: 0.85, metalness: 0 })));
-  const atmosphere = new THREE.Sprite(new THREE.SpriteMaterial({ map: textures.glow('rgba(91,231,218,0.5)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  atmosphere.scale.setScalar(14);
-  world.add(atmosphere);
-  add(world, new THREE.RingGeometry(7, 9.4, 96), new THREE.MeshBasicMaterial({ color: 0x7fdcd2, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false }), { r: [Math.PI / 2.4, 0.3, 0] });
-  scene.add(world);
 
   let halfWidth = 8;
   const resize = () => {
@@ -388,8 +377,8 @@ export function createMothership(host, { speed: speedLabel, scrap: scrapLabel } 
   const reduced = prefersReducedMotion();
   const ahead = new THREE.Vector3();
   const chaseColor = new THREE.Color();
-  const chaseDim = new THREE.Color(0x3a1a10);
-  const chaseLit = new THREE.Color(0xffa060);
+  const chaseDim = new THREE.Color(0x5a2a30);
+  const chaseLit = new THREE.Color(0xffd49a);
   let progress = null;
   let velocity = 0;
   let hauled = 4212;
@@ -470,15 +459,13 @@ export function createMothership(host, { speed: speedLabel, scrap: scrapLabel } 
       shuttle.flame.scale.set(1, 1, 0.8 + Math.random() * 0.4);
     });
 
-    // The universe slides past: streaks speed up while the ship is moving, the far world drifts slowly.
+    // The universe slides past: streaks speed up while the ship is moving.
     streaks.update(dt, 7 + thrust * 5, 1 + thrust * 0.5);
-    world.position.x = 18 - progress * 8;
-    world.rotation.y += dt * 0.02;
 
     if (t > nextReadout) {
       nextReadout = t + 0.12;
-      if (speedLabel) speedLabel.textContent = `${(0.42 + thrust * 0.09 + Math.sin(t * 0.9) * 0.005).toFixed(2)}c`;
-      if (scrapLabel) scrapLabel.textContent = pad(hauled);
+      onSpeed?.(`${(0.42 + thrust * 0.09 + Math.sin(t * 0.9) * 0.005).toFixed(2)}c`);
+      onScrap?.(hauled.toLocaleString('en'));
     }
     renderer.render(scene, camera);
   };
@@ -492,6 +479,7 @@ export function createMothership(host, { speed: speedLabel, scrap: scrapLabel } 
     if (reduced) {
       const redraw = new ResizeObserver(() => { resize(); frame(0, 0); });
       redraw.observe(host);
+      renderer.domElement.addEventListener('webglcontextrestored', () => frame(0, 0));
       stop = () => redraw.disconnect();
     } else {
       stop = runWhileVisible(host, frame);

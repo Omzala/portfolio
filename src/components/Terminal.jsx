@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, RotateCcw, Send, Sparkles } from 'lucide-react';
+import { ArrowUpRight, RotateCcw, SendHorizontal } from 'lucide-react';
+import { Helmet } from './RaccoonArt.jsx';
 import { resume } from '../data.js';
 
 const suggestions = ['Tell me about yourself', 'What have you built?', 'Tell me about your experience'];
@@ -71,28 +72,28 @@ export default function Terminal() {
     input.current?.focus({ preventScroll: true });
   }
 
-  return <div className="card terminal">
+  return <div className="panel terminal">
     <div className="terminal-bar">
-      <Sparkles size={16} className="t-prompt" aria-hidden="true" />
-      <span>Ask Om <b>AI avatar</b></span>
-      <button type="button" className="chat-reset" onClick={clear} aria-label="Start a new chat" title="Start a new chat"><RotateCcw size={16} /></button>
+      <Helmet size={38} />
+      <h3>Ask my AI avatar</h3>
+      <button type="button" className="chat-reset" onClick={clear} aria-label="Start a new chat" title="Start a new chat"><RotateCcw size={17} /></button>
     </div>
     <div className="terminal-screen" ref={screen} role="log" aria-live="polite" aria-relevant="additions text" aria-label="Chat with Om" tabIndex={0}>
-      <div className="chat-message chat-model"><span className="chat-author">OM / AI</span><p>{welcome}</p></div>
+      <div className="chat-message chat-model"><span className="chat-author">Om’s avatar</span><p>{welcome}</p></div>
       {messages.map((message, index) => <div key={index} className={`chat-message chat-${message.role}`}>
-        <span className="chat-author">{message.role === 'user' ? 'YOU' : 'OM / AI'}</span>
+        <span className="chat-author">{message.role === 'user' ? 'You' : 'Om’s avatar'}</span>
         <p>{message.text}</p>
       </div>)}
-      {pending && <div className="chat-thinking" role="status"><span className="caret" aria-hidden="true" /> Thinking…</div>}
+      {pending && <div className="chat-thinking" role="status"><span className="dots" aria-hidden="true"><i /><i /><i /></span> Thinking…</div>}
     </div>
-    {failure && <div className="chat-error"><p role="alert">{failure.message}</p><button type="button" className="kbd" onClick={() => ask(failure.question, true)}>Retry</button></div>}
+    {failure && <div className="chat-error"><p role="alert">{failure.message}</p><button type="button" className="btn btn-line btn-small" onClick={() => ask(failure.question, true)}>Retry</button></div>}
     {!messages.length && <div className="chat-suggestions" aria-label="Suggested questions">
-      {suggestions.map(question => <button type="button" key={question} onClick={() => ask(question)} disabled={pending}>{question}<ArrowUpRight size={12} aria-hidden="true" /></button>)}
+      {suggestions.map(question => <button type="button" key={question} onClick={() => ask(question)} disabled={pending}>{question}</button>)}
     </div>}
     <form className="terminal-input" onSubmit={event => { event.preventDefault(); ask(value); }}>
       <input ref={input} value={value} onChange={event => setValue(event.target.value)} aria-label="Ask Om a question" placeholder="Ask me anything about my work…" maxLength={1500} autoComplete="off" enterKeyHint="send" readOnly={pending} />
-      <button type="submit" className="chat-send" aria-label="Send message" disabled={pending || !value.trim()}><Send size={17} /></button>
+      <button type="submit" className="chat-send" aria-label="Send message" disabled={pending || !value.trim()}><SendHorizontal size={18} /></button>
     </form>
-    <div className="chat-foot"><span>AI answers · Powered by Gemini</span><a href={resume} download>My resume <ArrowUpRight size={12} aria-hidden="true" /></a></div>
+    <div className="chat-foot"><span>AI answers, powered by Gemini</span><a href={resume} download>My resume <ArrowUpRight size={13} aria-hidden="true" /></a></div>
   </div>;
 }

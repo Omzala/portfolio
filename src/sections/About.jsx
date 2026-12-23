@@ -1,47 +1,49 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
-import { FadeUp, Kicker, Magnetic, RevealText } from '../components/ui.jsx';
+import { ArrowDownToLine } from 'lucide-react';
+import { FadeUp, Magnetic, RevealText } from '../components/ui.jsx';
 import Terminal from '../components/Terminal.jsx';
 import Toolbelt from '../components/Toolbelt.jsx';
+import { experience, resume } from '../data.js';
 
-function Clock() {
+function LocalTime() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(timer); }, []);
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(({ type, value }) => [type, value]));
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(({ type, value }) => [type, value]));
   const hour = Number(parts.hour);
-  const mood = hour < 6 ? 'probably asleep' : hour < 10 ? 'on first coffee' : hour < 19 ? 'shipping code' : 'late-night building';
-  return <div className="card clock">
-    <div className="orbit" aria-hidden="true"><i className="orbit-a" /><i className="orbit-b" /><b className="orbit-moon" /></div>
-    <span className="card-label">Local time · Vadodara</span>
-    <div>
-      <strong className="clock-time"><span>{parts.hour}:{parts.minute}</span><small>:{parts.second}</small></strong>
-      <p className="muted">IST · UTC+5:30 · {mood}</p>
-    </div>
-  </div>;
+  const mood = hour < 6 ? 'probably asleep' : hour < 10 ? 'on my first coffee' : hour < 19 ? 'shipping code' : 'building something late';
+  return <p className="local-time"><b>{parts.hour}<i className="colon">:</i>{parts.minute}</b><span>in Vadodara right now. I’m {mood}.</span></p>;
 }
 
 export default function About() {
-  return <section id="about" className="about shell">
-    <div className="section-head">
-      <div>
-        <Kicker index="01">Mission control</Kicker>
-        <RevealText>Meet the <em>pilot</em></RevealText>
-      </div>
-      <FadeUp as="p" className="section-lede">Get to know me. Ask my AI avatar about my work, flip gravity off, fling the tool pills around.</FadeUp>
-    </div>
-    <div className="bento">
-      <FadeUp className="bento-terminal"><Terminal /></FadeUp>
-      <FadeUp className="bento-clock" delay={0.08}><Clock /></FadeUp>
-      <FadeUp className="bento-status" delay={0.16}>
-        <div className="card status-card">
-          <span className="card-label">Status</span>
-          <div>
-            <strong>Open to full stack &amp; MERN roles</strong>
-            <Magnetic><a className="btn btn-dark btn-small" href="#contact">Hire Om <ArrowUpRight size={16} /></a></Magnetic>
-          </div>
+  return <section id="about" className="about">
+    <div className="about-intro shell">
+      <RevealText>From the first schema to the last pixel</RevealText>
+      <FadeUp className="about-copy">
+        <p className="lede">I’m Om. I take web products from end to end: the MongoDB schema, the REST APIs, and the polished, animated React interface on top. Where a model can save someone an afternoon, I wire one in.</p>
+        <LocalTime />
+        <div className="actions">
+          <Magnetic><a className="btn btn-salt" href="#contact">Hire me</a></Magnetic>
+          <Magnetic><a className="btn btn-line" href={resume} download>Résumé <ArrowDownToLine size={17} aria-hidden="true" /></a></Magnetic>
         </div>
+        <p className="status"><i className="live-dot" /> Open to full stack and MERN roles</p>
       </FadeUp>
-      <FadeUp className="bento-tools" delay={0.1}><Toolbelt /></FadeUp>
     </div>
+
+    <div className="about-more shell">
+      <div className="log">
+        <FadeUp as="h3">Where I’ve been</FadeUp>
+        <ol>
+          {experience.map(({ role, place, from, to, note }, i) => <FadeUp as="li" key={role} delay={i * 0.08}>
+            <span className="log-when">{from ? `${from} – ${to}` : to}</span>
+            <strong>{role}</strong>
+            <span className="log-where">{place}</span>
+            {note && <p>{note}</p>}
+          </FadeUp>)}
+        </ol>
+      </div>
+      <FadeUp className="chat-spot" delay={0.1}><Terminal /></FadeUp>
+    </div>
+
+    <Toolbelt />
   </section>;
 }

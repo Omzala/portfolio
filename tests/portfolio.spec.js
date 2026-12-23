@@ -1,85 +1,172 @@
 import { test, expect } from '@playwright/test';
 
-// `?nointro` skips the launch countdown so each test starts on a settled page.
+// `?nointro` skips the opening so each test starts on a settled page. Without a GPU the site draws its
+// lightest version, which is what these tests see.
 const HOME = '/?nointro';
 const toSection = (page, id) => page.evaluate(id => window.scrollTo({ top: document.getElementById(id).getBoundingClientRect().top + window.scrollY, behavior: 'instant' }), id);
+// Parks the stage on one project, counting from 0.
+const toProject = (page, index) => page.evaluate(index => {
+  const stage = document.getElementById('work-stage').getBoundingClientRect(), count = document.querySelectorAll('.project').length;
+  window.scrollTo({ top: stage.top + scrollY + ((index + 0.3) / (count - 1 + 0.6)) * (stage.height - innerHeight), behavior: 'instant' });
+}, index);
 
-test('the intro counts down, then the 3D hero and every section render without errors', async ({ page }) => {
+test('the opening lifts, then the 3D world and every section render without errors', async ({ page }) => {
+  test.setTimeout(120000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await expect(page.locator('.preloader')).toBeVisible();
-  await expect(page.locator('.preloader')).toHaveCount(0, { timeout: 10000 });
+  const seam = await page.locator('.thread').evaluate(thread => thread.getBoundingClientRect().top / innerHeight);
+  await expect(page.locator('.preloader')).toHaveCount(0, { timeout: 40000 });
+  // The thread of light lies on the horizon of the scene it opens onto.
+  expect(seam).toBeCloseTo(await page.evaluate(() => { const { camera } = window.__world; return 0.5 - camera.position.clone().set(0, 0, -1e6).project(camera).y / 2; }), 2);
   await expect(page.getByRole('heading', { level: 1, name: 'Om Zala' })).toBeVisible();
-  await expect(page.locator('.raccoon canvas')).toBeVisible();
-  await expect(page.locator('.starfield canvas')).toHaveCount(1);
-  await expect(page.locator('.is-fallback')).toHaveCount(0);
+  await expect(page.locator('.world canvas')).toHaveCount(1);
+  await expect(page.locator('html')).not.toHaveClass(/flat/);
+  // Bandit drops in and can be poked once standing on the salt.
+  const bandit = page.getByRole('button', { name: /Poke Bandit/ });
+  await expect(bandit).toBeVisible({ timeout: 40000 });
   await page.screenshot({ path: 'test-results/desktop-hero.png' });
-  await page.locator('.raccoon canvas').click();
+  await bandit.click();
   await expect(page.locator('.bubble')).toHaveText('Wheee! Barrel roll!');
   for (const id of ['about', 'work', 'arcade', 'contact']) {
     await toSection(page, id);
-    await expect(page.locator(`#${id} .kicker`)).toBeVisible();
-    await expect(page.locator(`#${id} .reveal-text .word`).first()).toHaveCSS('transform', /matrix\(1, 0, 0, 1, 0, 0\)|none/, { timeout: 5000 });
+    await expect(page.locator(`#${id} .reveal-text .word`).first()).toHaveCSS('transform', /matrix\(1, 0, 0, 1, 0, 0\)|none/, { timeout: 15000 });
   }
   expect(errors).toEqual([]);
 });
 
+test('the altimeter climbs with the page, names where you are and brings you back down', async ({ page }) => {
+  await page.goto(HOME);
+  const altimeter = page.locator('.altimeter');
+  await expect(altimeter).not.toHaveClass(/\bon\b/);
+  await toSection(page, 'about');
+  await expect(altimeter).toHaveClass(/\bon\b/);
+  await expect(altimeter.locator('.altimeter-read')).toHaveText(/^\d+ km$/);
+  await toProject(page, 2);
+  await expect(altimeter.locator('.altimeter-read')).toHaveText('408 km');
+  await expect(altimeter.locator('.altimeter-place')).toHaveText('Space station orbit');
+  await page.getByRole('button', { name: 'Back to top' }).click();
+  await expect.poll(() => page.evaluate(() => scrollY), { timeout: 15000 }).toBeLessThan(5);
+  // The page ends in daylight, and the header changes colour for it.
+  await expect(page.locator('.site-header')).not.toHaveClass(/dawn/);
+  await toSection(page, 'contact');
+  await expect(page.locator('.site-header')).toHaveClass(/dawn/);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Contact' })).toHaveAttribute('aria-current', 'true');
+});
+
+test('the experience section matches the resume', async ({ page }) => {
+  await page.goto(HOME);
+  const log = page.locator('.log');
+  await log.scrollIntoViewIfNeeded();
+  await expect(log.getByRole('listitem')).toHaveCount(3);
+  await expect(log).toContainText('Aug 2025 – Jul 2026');
+  await expect(log).toContainText('Junior Full Stack Developer');
+  await expect(log).toContainText('Diploma in Computer Engineering');
+});
+
 test('the toolbelt switches to zero gravity', async ({ page }) => {
   await page.goto(HOME);
-  await toSection(page, 'about');
+  await page.locator('.toolbelt').scrollIntoViewIfNeeded();
   const toggle = page.getByRole('switch', { name: 'Zero-G' });
+  await toggle.scrollIntoViewIfNeeded();
   await expect(toggle).toBeEnabled();
   await expect(page.locator('.pill-box.live .pill')).toHaveCount(11);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  // The flat tiles hand over to solid blocks when their scene is ready.
+  await expect(page.locator('.toolbelt.solid canvas')).toHaveCount(1, { timeout: 30000 });
 });
 
-test('mission files filter, open in a detail view and step through projects', async ({ page }) => {
+test('scrolling the stage walks through every project, with its details beside its miniature', async ({ page }) => {
   await page.goto(HOME);
-  await toSection(page, 'work');
-  await page.getByRole('button', { name: /^AI & automation/ }).click();
-  await expect(page.locator('.pcard')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Open AgentVisit' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('AgentVisit');
-  await expect(dialog.getByRole('link', { name: 'Visit project' })).toHaveAttribute('href', 'https://kagentvisit.vercel.app/');
-  await expect(dialog.getByRole('button', { name: 'Close project' })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+  await page.waitForFunction(() => window.__world);
+  await toProject(page, 0);
+  const open = page.locator('.project.on');
+  await expect(page.locator('.project')).toHaveCount(9);
+  await expect(open).toHaveCount(1);
+  await expect(open.getByRole('heading', { level: 3 })).toHaveText('Anvee Interiors');
+  await expect(open).toContainText('Client project');
+  await expect(open.getByRole('link', { name: 'Visit the site' })).toHaveAttribute('href', 'https://anveeinterior.com/');
+  expect((await page.locator('.project h3').allTextContents()).slice(0, 4)).toEqual(['Anvee Interiors', 'AgentVisit', 'Junohub', 'AI Skill Events']);
 
-  await page.locator('#work').getByRole('button', { name: /^All/ }).click();
-  await expect(page.locator('.pcard')).toHaveCount(9);
-  // An off-screen card scrolls into view when it takes keyboard focus.
-  await page.getByRole('button', { name: 'Open Travel CRM' }).focus();
-  await expect(page.getByRole('button', { name: 'Open Travel CRM' })).toBeInViewport({ timeout: 5000 });
+  await toProject(page, 4);
+  await expect(open.getByRole('heading', { level: 3 })).toHaveText('Travel CRM');
+  await expect(open).toContainText('no public demo');
+  await expect(open.getByRole('link')).toHaveCount(0);
+  await expect(page.locator('.work-count')).toHaveText('5 of 9');
+
+  // Pointing at a feature lights it up, here and on the miniature, for as long as the pointer stays. The
+  // panel has to finish opening first, or the list slides away from under the pointer.
+  await page.waitForTimeout(900);
+  await open.locator('.features li').nth(2).hover();
+  const lit = () => page.evaluate(() => [window.__world.live.work.feature, [...document.querySelectorAll('.project.on .features li')].findIndex(item => item.classList.contains('lit'))]);
+  await expect.poll(lit).toEqual([2, 2]);
+  await page.waitForTimeout(1800);
+  expect(await lit()).toEqual([2, 2]);
+
+  await toProject(page, 8);
+  await expect(open.getByRole('heading', { level: 3 })).toHaveText('WealthWise');
+  await expect(open.getByRole('link', { name: 'Explore the code' })).toHaveAttribute('href', 'https://github.com/Omzala/Wealthwise');
+  await expect(page.getByRole('button', { name: 'Next project' })).toBeDisabled();
+});
+
+test('projects can be picked by name, stepped through and filtered, by keyboard too', async ({ page }) => {
+  await page.goto(HOME);
+  await toProject(page, 0);
+  const title = page.locator('.project.on').getByRole('heading', { level: 3 });
+  const pick = page.locator('.projects').getByRole('button', { name: 'Task Manager + MOM' });
+  await expect(pick).toHaveAttribute('aria-expanded', 'false');
+  await pick.focus();
   await page.keyboard.press('Enter');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Travel CRM');
-  await expect(dialog).toContainText('Public demo unavailable');
-  await dialog.getByRole('button', { name: 'Next project' }).click();
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Task Manager + MOM');
-  await page.keyboard.press('ArrowRight');
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Performance Management');
-  await page.screenshot({ path: 'test-results/project-detail.png' });
-  await dialog.getByRole('button', { name: 'Close project' }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(await page.evaluate(() => document.querySelector('.work-sticky').scrollLeft)).toBe(0);
+  await expect(title).toHaveText('Task Manager + MOM');
+  await expect(pick).toHaveAttribute('aria-expanded', 'true');
+  await expect(pick).toBeInViewport();
+  await page.screenshot({ path: 'test-results/project.png' });
+  await page.getByRole('button', { name: 'Next project' }).click();
+  await expect(title).toHaveText('Performance Management');
+  await page.getByRole('button', { name: 'Previous project' }).click();
+  await expect(title).toHaveText('Task Manager + MOM');
+
+  await page.getByRole('button', { name: /^AI & automation/ }).click();
+  await expect(page.locator('.project')).toHaveCount(1);
+  await expect(title).toHaveText('AgentVisit');
+  await expect(page.locator('.project.on')).toBeInViewport();
+  await page.getByRole('button', { name: /^Full stack/ }).click();
+  await expect(page.locator('.project')).toHaveCount(4);
+  await expect(title).toHaveText('Travel CRM');
+  await page.locator('.filters').getByRole('button', { name: /^All/ }).click();
+  await expect(page.locator('.project')).toHaveCount(9);
+  await expect(title).toHaveText('Anvee Interiors');
 });
 
-test('Anvee Interiors leads the mission files and links to the live site', async ({ page }) => {
+test('on laptops the list of projects always ends above the buttons', async ({ page }) => {
   await page.goto(HOME);
-  await toSection(page, 'work');
-  const first = page.locator('.pcard').first();
-  await expect(first.getByRole('heading', { level: 3 })).toHaveText('Anvee Interiors');
-  await expect(first.locator('.pcard-num')).toHaveText('01');
-  expect((await page.locator('.pcard h3').allTextContents()).slice(0, 4)).toEqual(['Anvee Interiors', 'AgentVisit', 'Junohub', 'AI Skill Events']);
-  await first.getByRole('button', { name: 'Open Anvee Interiors' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Client project');
-  await expect(dialog.getByRole('link', { name: 'Visit project' })).toHaveAttribute('href', 'https://anveeinterior.com/');
-  // The cursor's "Open" label belongs to the card, so it goes away even though the mouse has not moved.
-  await expect(page.locator('.cursor-ring')).toHaveClass(/\bon\b/);
-  await expect(page.locator('.cursor-ring')).not.toHaveClass(/labelled/);
+  for (const [width, height] of [[960, 600], [1280, 640], [1280, 720], [1366, 768], [1024, 768], [1536, 864], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    // The longest entries: two-line features first, then the one without a link.
+    for (const index of [0, 4, 5]) {
+      await toProject(page, index);
+      await expect(page.locator('.project').nth(index)).toHaveClass(/\bon\b/);
+      const gap = () => page.evaluate(() => document.querySelector('.work-nav').getBoundingClientRect().top - document.querySelector('.projects').getBoundingClientRect().bottom);
+      await expect.poll(gap, { message: `${width}×${height}, project ${index}` }).toBeGreaterThanOrEqual(0);
+      const clear = await page.evaluate(() => document.querySelector('.projects').getBoundingClientRect().top - document.querySelector('.filters').getBoundingClientRect().bottom);
+      expect(clear, `${width}×${height}, project ${index}, below the filters`).toBeGreaterThanOrEqual(0);
+    }
+  }
+});
+
+test('every project has a miniature whose baked shading fits its model', async ({ page }) => {
+  await page.goto(HOME);
+  const report = await page.evaluate(async () => {
+    const [{ projects }, { MINIATURES, buildMiniature }, file] = await Promise.all([import('/src/data.js'), import('/src/three/world/miniatures/index.js'), fetch('/src/assets/shading.bin').then(response => response.arrayBuffer())]);
+    const counts = new Uint32Array(file.slice(0, MINIATURES.length * 4));
+    return projects.map(({ id, features }) => {
+      const index = MINIATURES.indexOf(id), parts = index < 0 ? [] : buildMiniature(id, '#ffffff');
+      return { id, features: features.length, props: new Set(parts.map(part => part.feature).filter(feature => feature >= 0)).size, fits: counts[index] === parts.reduce((sum, part) => sum + part.geometry.attributes.position.count, 0) };
+    });
+  });
+  for (const { id, features, props, fits } of report) expect({ id, props, fits }).toEqual({ id, props: features, fits: true });
 });
 
 test('the arcade flies without a name, then lets the pilot claim a spot on the board', async ({ page }) => {
@@ -94,6 +181,8 @@ test('the arcade flies without a name, then lets the pilot claim a spot on the b
   await launch.click();
   await expect(stage).toHaveAttribute('data-status', 'playing', { timeout: 10000 });
   await expect(stage).toBeFocused();
+  // Launching brings the whole stage into view, because in flight a finger on it steers instead of scrolling.
+  await expect(stage).toBeInViewport({ ratio: 1 });
   await page.keyboard.down('ArrowLeft');
   await page.waitForTimeout(400);
   await page.keyboard.up('ArrowLeft');
@@ -130,6 +219,31 @@ test('the arcade flies without a name, then lets the pilot claim a spot on the b
   await expect(page.getByText(`Welcome back, ${pilot}.`)).toBeVisible();
 });
 
+// A busy browser can hand over several visibility reports at once, oldest first. They are all held back here until
+// the page has scrolled, so the first thing the arcade hears is "off screen" and "on screen" together.
+test('the arcade starts even when visibility reports arrive all at once', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Native = window.IntersectionObserver, late = [];
+    window.__held = [];
+    window.IntersectionObserver = class extends Native {
+      constructor(callback, options) {
+        let mine = [];
+        const deliver = () => { const batch = mine; mine = []; if (batch.length) callback(batch, this); };
+        super(entries => { mine.push(...entries); if (window.__held) window.__held.push(...entries); else deliver(); }, options);
+        late.push(deliver);
+      }
+    };
+    window.__catchUp = () => { window.__held = null; late.forEach(deliver => deliver()); };
+  });
+  const reports = count => page.waitForFunction(count => window.__held.filter(entry => entry.target.matches('.game-stage')).length === count, count);
+  await page.goto(HOME);
+  await reports(1);
+  await toSection(page, 'arcade');
+  await reports(2);
+  await page.evaluate(() => window.__catchUp());
+  await expect(page.getByRole('button', { name: /Launch/ })).toBeEnabled({ timeout: 30000 });
+});
+
 // Sectors and power-ups change the rules mid-flight. The dev server exposes the engine so the test
 // can jump ahead instead of flying for a minute.
 test('a flight warps through the sectors and power-ups change the rules mid-flight', async ({ page }) => {
@@ -162,7 +276,7 @@ test('contact and socials have real destinations', async ({ page, context, reque
   await expect(page.locator('.copy-status')).toHaveText('Email copied to clipboard.');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('omzala635@gmail.com');
   const contact = page.locator('#contact');
-  await expect(contact.locator('.email-pill a')).toHaveAttribute('href', 'mailto:omzala635@gmail.com');
+  await expect(contact.locator('.email-row a')).toHaveAttribute('href', 'mailto:omzala635@gmail.com');
   await expect(contact.getByRole('link', { name: /GitHub/ })).toHaveAttribute('href', 'https://github.com/Omzala');
   await expect(contact.getByRole('link', { name: /LinkedIn/ })).toHaveAttribute('href', 'https://www.linkedin.com/in/om-zala/');
   await expect(contact.getByRole('link', { name: /Chat on WhatsApp/ })).toHaveAttribute('href', 'https://wa.me/916351394635');
@@ -187,12 +301,9 @@ test('mobile navigation works and nothing overflows sideways', async ({ page }) 
   await page.getByRole('button', { name: 'Open navigation' }).click();
   const menu = page.getByRole('navigation', { name: 'Mobile navigation' });
   await expect(menu).toBeVisible();
-  await menu.getByRole('link', { name: /Work/ }).click();
+  await menu.getByRole('link', { name: 'Work' }).click();
   await expect(menu).toHaveCount(0);
-  await expect(page.locator('#work .kicker')).toBeInViewport({ timeout: 5000 });
-  await page.getByRole('button', { name: 'Open Junohub' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { level: 3 })).toHaveText('Junohub');
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Things I’ve launched' })).toBeInViewport({ timeout: 10000 });
   for (const width of [320, 375, 414, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await page.waitForTimeout(150);
@@ -200,48 +311,156 @@ test('mobile navigation works and nothing overflows sideways', async ({ page }) 
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  // The speech bubble opens to the left of Bandit when there is no room on the right.
+  await expect(page.locator('.bubble-spot')).toHaveAttribute('data-side', 'left', { timeout: 15000 });
   await page.screenshot({ path: 'test-results/mobile-hero.png' });
 });
 
-test('on phones the mission files pile up into a scroll stack', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(HOME);
-  const items = page.locator('.stack-item');
-  await expect(items).toHaveCount(9);
-  const { top, step, stick } = await page.evaluate(() => {
-    const stack = document.querySelector('.stack');
-    const first = stack.querySelector('.stack-item');
-    return { top: stack.getBoundingClientRect().top + scrollY, step: first.offsetHeight + parseFloat(getComputedStyle(stack).rowGap), stick: parseFloat(getComputedStyle(first).top) };
-  });
-  // Once the third file lands, the first two have sunk back into the pile behind it.
-  await page.evaluate(y => window.scrollTo({ top: y, behavior: 'instant' }), top - stick + step * 2);
-  await expect.poll(() => items.nth(2).evaluate(node => Math.round(node.getBoundingClientRect().top))).toBe(stick);
-  const widths = await items.evaluateAll(nodes => nodes.slice(0, 3).map(node => node.getBoundingClientRect().width));
-  expect(widths[0]).toBeLessThan(widths[1]);
-  expect(widths[1]).toBeLessThan(widths[2]);
-  await page.getByRole('button', { name: 'Open Junohub' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { level: 3 })).toHaveText('Junohub');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  // A buried file comes back to the top of the pile when it takes keyboard focus.
-  await page.getByRole('button', { name: 'Open Anvee Interiors' }).focus();
-  await expect.poll(() => items.first().evaluate(node => Math.round(node.getBoundingClientRect().top))).toBe(stick);
-  await expect(items.first()).toHaveCSS('transform', 'none');
-  // Landscape phones are too short for the stack and get the plain list.
-  await page.setViewportSize({ width: 844, height: 390 });
-  await expect(page.locator('.stack')).toHaveCount(0);
-  await expect(page.locator('.pcard')).toHaveCount(9);
+// Where the open project's parts are on screen, in px from the top. The miniature is measured from its own vertices.
+const layout = page => page.evaluate(() => {
+  const box = selector => { const element = document.querySelector(selector), { top, bottom, left, right } = element.getBoundingClientRect(); return element.offsetParent ? { top, bottom, left, right } : null; };
+  const { scene, camera } = window.__world.showcase, spot = camera.position.clone(), model = { top: Infinity, bottom: -Infinity };
+  scene.children.filter(child => child.isGroup && child.visible).forEach(group => group.traverse(({ isMesh, geometry, matrixWorld }) => {
+    if (!isMesh) return;
+    for (let i = 0; i < geometry.attributes.position.count; i++) {
+      const y = (0.5 - spot.fromBufferAttribute(geometry.attributes.position, i).applyMatrix4(matrixWorld).project(camera).y / 2) * document.querySelector('.world').clientHeight;
+      model.top = Math.min(model.top, y); model.bottom = Math.max(model.bottom, y);
+    }
+  }));
+  return { model, filters: box('.filters'), title: box('.project.on h3 button'), last: box('.project.on .features li:last-child'), way: box('.project.on .project-body > .magnetic, .project.on .private-note'), nav: box('.work-nav'), height: innerHeight };
 });
 
-test('reduced motion skips the intro and smooth scrolling and keeps content visible', async ({ page }) => {
+test('on phones every project fits: miniature, story and the way on, down to small screens', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  // What an iPhone and two small phones show with the address bar in place, and a taller one without it.
+  for (const [width, height] of [[390, 664], [375, 553], [360, 640], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (let index = 0; index < 9; index++) {
+      const where = `${width}×${height}, project ${index}`;
+      await toProject(page, index);
+      await expect(page.locator('.project').nth(index)).toHaveClass(/\bon\b/);
+      await expect(page.locator('.project:not(.on)').first()).toBeHidden();
+      // The miniature comes to rest between the filters and the title.
+      await expect.poll(async () => { const { model, filters, title } = await layout(page); return model.top >= (filters?.bottom ?? 64) && model.bottom <= title.top; }, { message: `${where}, miniature` }).toBe(true);
+      const { model, last, way, nav, height: screen } = await layout(page);
+      expect(model.bottom - model.top, `${where}, size of the miniature`).toBeGreaterThan(110);
+      expect(last.bottom, `${where}, features end above the way out`).toBeLessThanOrEqual(way.top + 1);
+      expect(way.right, `${where}, the way out stays clear of the arrows`).toBeLessThanOrEqual(nav.left);
+      expect(Math.max(way.bottom, nav.bottom), `${where}, bottom row`).toBeLessThanOrEqual(screen);
+    }
+  }
+  await toProject(page, 5);
+  await page.getByRole('button', { name: 'Next project' }).click();
+  await expect(page.locator('.project.on').getByRole('heading', { level: 3 })).toHaveText('Performance Management');
+});
+
+test('on a phone held sideways the intro and the projects fit, and the header makes way', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 340 });
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  for (const name of ['See the work', 'Play the arcade']) await expect(page.getByRole('link', { name })).toBeInViewport({ ratio: 1 });
+  for (const [width, height] of [[844, 340], [667, 331], [932, 370]]) {
+    await page.setViewportSize({ width, height });
+    for (const index of [0, 4, 6]) {
+      const where = `${width}×${height}, project ${index}`;
+      await toProject(page, index);
+      await expect(page.locator('.project').nth(index)).toHaveClass(/\bon\b/);
+      const { last, way, nav, height: screen } = await layout(page);
+      expect(last.bottom, `${where}, features end above the way out`).toBeLessThanOrEqual(way.top + 1);
+      expect(way.right <= nav.left || way.bottom <= nav.top, `${where}, the way out stays clear of the arrows`).toBe(true);
+      expect(Math.max(way.bottom, nav.bottom), `${where}, bottom row`).toBeLessThanOrEqual(screen);
+    }
+  }
+  await expect(page.locator('.site-header')).not.toBeInViewport();
+  await page.evaluate(() => window.scrollBy({ top: -60, behavior: 'instant' }));
+  await expect(page.locator('.site-header')).toBeInViewport({ ratio: 1 });
+});
+
+// More of the page shows once a phone's address bar slides away. Chromium has no such bar, so the heights an iPhone
+// reports with and without it (`svh`, and `lvh` or `vh`) are written into the styles here.
+test('a phone’s address bar can come and go without the scene being resized or reframed', async ({ page }) => {
+  await page.route('**/src/styles.css*', async route => {
+    const response = await route.fetch(), px = height => (_, share) => `${(share * height) / 100}px`;
+    await route.fulfill({ response, body: (await response.text()).replace(/([\d.]+)svh/g, px(664)).replace(/([\d.]+)l?vh/g, px(745)) });
+  });
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  const look = () => page.evaluate(() => {
+    const { renderer: { domElement: canvas }, camera, state, live } = window.__world;
+    return { canvas: [canvas.width, canvas.height, canvas.clientHeight], camera: camera.position.toArray().map(Math.round), chapter: state.chapter.toFixed(3), progress: live.work.progress.toFixed(3), room: live.work.band };
+  });
+  for (const place of [() => toSection(page, 'home'), () => toProject(page, 3), () => toSection(page, 'contact')]) {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await place();
+    await page.waitForTimeout(1200);
+    const before = await look();
+    expect(before.canvas[2]).toBe(745);
+    await page.setViewportSize({ width: 390, height: 745 });
+    await page.waitForTimeout(600);
+    expect(await look()).toEqual(before);
+  }
+});
+
+test('reduced motion skips the opening and smooth scrolling and keeps content visible', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await expect(page.locator('.preloader')).toHaveCount(0);
-  await expect(page.locator('.raccoon canvas')).toBeVisible();
+  await expect(page.locator('.world canvas')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.classList.contains('lenis'))).toBe(false);
   await toSection(page, 'contact');
   await expect(page.locator('.contact-form')).toHaveCSS('opacity', '1');
   await expect(page.locator('.pill-box')).not.toHaveClass(/live/);
+  await toProject(page, 3);
+  await expect(page.locator('.project.on').getByRole('heading', { level: 3 })).toHaveText('AI Skill Events');
+});
+
+test('a dropped download is tried again instead of losing the 3D world', async ({ page }) => {
+  let drops = 0;
+  // Only the plain fetches: the dev server also serves these paths as modules.
+  await page.route(/\/assets\/(bandit|cities)\.bin$/, route => (drops++ < 2 ? route.abort('connectionreset') : route.continue()));
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world, null, { timeout: 40000 });
+  expect(drops).toBeGreaterThan(2);
+  await expect(page.locator('html')).not.toHaveClass(/flat/);
+});
+
+test('losing the graphics card costs nothing if it comes back, and leaves the flat page if it does not', async ({ page }) => {
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  await expect(page.getByRole('button', { name: /Poke Bandit/ })).toBeVisible();
+  // The average colour of the stem of the L, read back from the canvas. It shows whether the letters are lit properly.
+  const tone = () => page.evaluate(() => {
+    const { renderer, draw } = window.__world, gl = renderer.getContext(), { width, height } = renderer.domElement, w = Math.round(width * 0.02), h = Math.round(height * 0.06), pixels = new Uint8Array(w * h * 4);
+    draw(0);
+    gl.readPixels(Math.round(width * 0.716), Math.round(height * 0.4), w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return [0, 1, 2].map(channel => pixels.filter((_, i) => i % 4 === channel).reduce((sum, value) => sum + value, 0) / (w * h));
+  });
+  const before = await tone();
+  await page.evaluate(() => { window.__card = window.__world.renderer.getContext().getExtension('WEBGL_lose_context'); window.__card.loseContext(); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.__card.restoreContext());
+  await expect.poll(async () => Math.max(...(await tone()).map((value, channel) => Math.abs(value - before[channel]))), { timeout: 20000 }).toBeLessThan(4);
+
+  await page.evaluate(() => window.__card.loseContext());
+  await expect(page.locator('html')).toHaveClass(/flat/, { timeout: 15000 });
+  await expect(page.locator('.hero-name')).toHaveText('Om Zala');
+  // Bandit's button goes along, from the model to the drawing.
+  const middle = async locator => { const { x, width } = await locator.boundingBox(); return x + width / 2; };
+  expect(Math.abs(await middle(page.getByRole('button', { name: /Poke Bandit/ })) - await middle(page.locator('.hero-raccoon')))).toBeLessThan(10);
+});
+
+test('a graphics driver that turns the shaders down gets the flat page, not a black one', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { LINK_STATUS, prototype } = WebGL2RenderingContext, ask = prototype.getProgramParameter;
+    prototype.getProgramParameter = function (program, name) { return name === LINK_STATUS ? false : ask.call(this, program, name); };
+  });
+  await page.goto(HOME);
+  await expect(page.locator('html')).toHaveClass(/flat/, { timeout: 40000 });
+  await expect(page.locator('.hero-name')).toHaveText('Om Zala');
+  await expect(page.locator('.world')).toHaveCount(0);
 });
 
 test('the page stays usable if WebGL is unavailable', async ({ page }) => {
@@ -255,12 +474,16 @@ test('the page stays usable if WebGL is unavailable', async ({ page }) => {
     };
   });
   await page.goto(HOME);
-  await expect(page.locator('.raccoon.is-fallback svg')).toBeVisible();
+  await expect(page.locator('html')).toHaveClass(/flat/);
+  await expect(page.locator('.hero-name')).toHaveText('Om Zala');
+  await expect(page.locator('.hero-raccoon')).toBeVisible();
+  await page.getByRole('button', { name: /Poke Bandit/ }).click();
+  await expect(page.locator('.bubble')).toHaveText('Wheee! Barrel roll!');
   await toSection(page, 'arcade');
   await expect(page.locator('.game-stage')).toHaveAttribute('data-status', 'unsupported');
   await expect(page.locator('.game-fallback')).toContainText('grounded');
-  await toSection(page, 'work');
-  await page.getByRole('button', { name: 'Open AgentVisit' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { level: 3 })).toHaveText('AgentVisit');
+  await toProject(page, 1);
+  await expect(page.locator('.project.on').getByRole('heading', { level: 3 })).toHaveText('AgentVisit');
+  await expect(page.locator('.work-flat svg')).toBeVisible();
   expect(errors).toEqual([]);
 });
