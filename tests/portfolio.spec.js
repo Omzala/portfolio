@@ -49,7 +49,7 @@ test('mission files filter, open in a detail view and step through projects', as
   await expect(dialog).toHaveCount(0);
 
   await page.locator('#work').getByRole('button', { name: /^All/ }).click();
-  await expect(page.locator('.pcard')).toHaveCount(10);
+  await expect(page.locator('.pcard')).toHaveCount(9);
   // An off-screen card scrolls into view when it takes keyboard focus.
   await page.getByRole('button', { name: 'Open Travel CRM' }).focus();
   await expect(page.getByRole('button', { name: 'Open Travel CRM' })).toBeInViewport({ timeout: 5000 });
@@ -57,9 +57,9 @@ test('mission files filter, open in a detail view and step through projects', as
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Travel CRM');
   await expect(dialog).toContainText('Public demo unavailable');
   await dialog.getByRole('button', { name: 'Next project' }).click();
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Junohub');
-  await page.keyboard.press('ArrowRight');
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Task Manager + MOM');
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Performance Management');
   await page.screenshot({ path: 'test-results/project-detail.png' });
   await dialog.getByRole('button', { name: 'Close project' }).click();
   await expect(dialog).toHaveCount(0);
@@ -72,6 +72,7 @@ test('Anvee Interiors leads the mission files and links to the live site', async
   const first = page.locator('.pcard').first();
   await expect(first.getByRole('heading', { level: 3 })).toHaveText('Anvee Interiors');
   await expect(first.locator('.pcard-num')).toHaveText('01');
+  expect((await page.locator('.pcard h3').allTextContents()).slice(0, 4)).toEqual(['Anvee Interiors', 'AgentVisit', 'Junohub', 'AI Skill Events']);
   await first.getByRole('button', { name: 'Open Anvee Interiors' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Client project');
@@ -189,8 +190,8 @@ test('mobile navigation works and nothing overflows sideways', async ({ page }) 
   await menu.getByRole('link', { name: /Work/ }).click();
   await expect(menu).toHaveCount(0);
   await expect(page.locator('#work .kicker')).toBeInViewport({ timeout: 5000 });
-  await page.getByRole('button', { name: 'Open Edushine' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { level: 3 })).toHaveText('Edushine');
+  await page.getByRole('button', { name: 'Open Junohub' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { level: 3 })).toHaveText('Junohub');
   await page.keyboard.press('Escape');
   for (const width of [320, 375, 414, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
@@ -206,7 +207,7 @@ test('on phones the mission files pile up into a scroll stack', async ({ page })
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(HOME);
   const items = page.locator('.stack-item');
-  await expect(items).toHaveCount(10);
+  await expect(items).toHaveCount(9);
   const { top, step, stick } = await page.evaluate(() => {
     const stack = document.querySelector('.stack');
     const first = stack.querySelector('.stack-item');
@@ -218,8 +219,8 @@ test('on phones the mission files pile up into a scroll stack', async ({ page })
   const widths = await items.evaluateAll(nodes => nodes.slice(0, 3).map(node => node.getBoundingClientRect().width));
   expect(widths[0]).toBeLessThan(widths[1]);
   expect(widths[1]).toBeLessThan(widths[2]);
-  await page.getByRole('button', { name: 'Open Edushine' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { level: 3 })).toHaveText('Edushine');
+  await page.getByRole('button', { name: 'Open Junohub' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { level: 3 })).toHaveText('Junohub');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // A buried file comes back to the top of the pile when it takes keyboard focus.
@@ -229,7 +230,7 @@ test('on phones the mission files pile up into a scroll stack', async ({ page })
   // Landscape phones are too short for the stack and get the plain list.
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.locator('.stack')).toHaveCount(0);
-  await expect(page.locator('.pcard')).toHaveCount(10);
+  await expect(page.locator('.pcard')).toHaveCount(9);
 });
 
 test('reduced motion skips the intro and smooth scrolling and keeps content visible', async ({ page }) => {
