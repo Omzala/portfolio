@@ -1,3 +1,5 @@
+import { onScreen } from './onscreen.js';
+
 // One frame loop for every 3D scene on the page. A scene only runs while it is on screen, and the loop
 // watches how long frames really take so the ambient scenes can trade sharpness for smoothness.
 
@@ -38,13 +40,12 @@ export function runWhileVisible(target, frame, { alwaysOn = false, selfPaced = f
     if (!shouldRun && tasks.has(task)) remove(task);
   };
   // Pulled in by a pixel: a scene that merely touches the edge of the screen counts as "intersecting".
-  const observer = alwaysOn ? null : new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }, { rootMargin: '-1px' });
-  observer?.observe(target);
+  const unwatch = alwaysOn ? () => {} : onScreen(target, seen => { visible = seen; sync(); }, '-1px');
   document.addEventListener('visibilitychange', sync);
   sync();
   return () => {
     if (tasks.has(task)) remove(task);
-    observer?.disconnect();
+    unwatch();
     document.removeEventListener('visibilitychange', sync);
   };
 }

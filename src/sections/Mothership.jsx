@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FadeUp, RevealText, writeDigits } from '../components/ui.jsx';
 import { introDone, introSkipped } from '../lib/intro.js';
+import { onceOnScreen } from '../lib/onscreen.js';
 
 // Bandit's mothership cruises through a wide band below the arcade: it glides across as the page scrolls
 // past, escorted by two shuttles, beaming scrap up through its tractor beam.
@@ -25,14 +26,10 @@ export default function Mothership() {
       } catch { setFailed(true); }
       finally { introDone('mothership'); }
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      observer.disconnect();
-      boot();
-    }, { rootMargin: '600px' });
-    if (introSkipped()) observer.observe(element);
+    let unwatch = () => {};
+    if (introSkipped()) unwatch = onceOnScreen(element, boot, '600px');
     else boot();
-    return () => { cancelled = true; observer.disconnect(); ship?.dispose(); };
+    return () => { cancelled = true; unwatch(); ship?.dispose(); };
   }, []);
 
   return <section id="mothership" className="bay" aria-label="Bandit's mothership, the Trash Panda">

@@ -479,6 +479,7 @@ export function createMothership(host, { onSpeed, onScrap } = {}) {
     if (reduced) {
       const redraw = new ResizeObserver(() => { resize(); frame(0, 0); });
       redraw.observe(host);
+      renderer.domElement.addEventListener('webglcontextrestored', () => frame(0, 0));
       stop = () => redraw.disconnect();
     } else {
       stop = runWhileVisible(host, frame);

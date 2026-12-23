@@ -28,7 +28,7 @@ Scrolling flies the camera, so every section has a place in the journey:
 - **Hero**: the name as standing 3D letters, a full moon with its real seas and craters, and a crust of salt polygons that swells under the pointer and carries rings. Bandit watches the pointer, blinks, waves and does a flip when poked. On tall screens the name stacks and Bandit hovers beside it.
 - **The climb**: Bandit lifts off, the crust breaks up underneath, and the camera rises through the clouds to the edge of space.
 - **About**: a short introduction with Vadodara's local time, a log of experience from the resume, an AI avatar powered by Gemini that answers in Om's voice, and the toolbelt: solid 3D tiles with real physics (matter-js) resting on the Kármán line, with a Zero-G switch. The chat includes follow-up context, suggested questions, retry, reset and a resume download. Its transcript scrolls internally and passes scrolling back to the page at either edge.
-- **Work**: a pinned stage in orbit. Each project has its own 3D miniature on a chunk of the desert, built from three props that stand for the project's three features. Pointing at a feature lights up its prop, dragging turns the miniature, and the list of names beside it is an index you can click, filter or walk with the keyboard. On phones the miniature takes the top half of the screen and its story the bottom.
+- **Work**: a pinned stage in orbit. Each project has its own 3D miniature on a chunk of the desert, built from three props that stand for the project's three features. Pointing at a feature lights up its prop, dragging turns the miniature, and the list of names beside it is an index you can click, filter or walk with the keyboard. On phones the story keeps to the bottom of the screen and the miniature fills the gap above it.
 - **Space Scavenger** (arcade): a 3D Three.js game with a procedural nebula sky and particle effects. Anyone can launch straight away, no name needed. Steer Bandit's fighter with the mouse, touch or arrow keys and chain scrap into combos. Every 25 seconds the flight warps into the next sector, and each one changes the rules: the Asteroid Belt, the Ion Nebula (double scrap, homing ion mines), the Wreckage Field (rings to thread, spinning girders) and the Meteor Storm, then round again, faster. Power-ups switch things up mid-flight (Magnet, Overdrive and Chrono), and near misses, cores and cleared sectors all score. Red warning rings show where each hazard will cross your path, and the frame rate is paced to the screen so the flight stays smooth on integrated graphics and high-refresh displays. After a flight, pilots see where it would place and can claim it under a callsign to join the **Top pilots** leaderboard.
 - **The mothership**: Bandit's Trash Panda cruises past, with the Earth and the Moon behind it.
 - **Contact**: at sunrise. Copy-to-clipboard email, a WhatsApp CTA for +91 63513 94635, links, and a form that sends messages to omzala635@gmail.com through server-side SMTP.
@@ -47,6 +47,7 @@ The palette is moonrise over the salt (periwinkle, rose, white) with the two old
 - **Render scale adapts.** The world never draws more than about three million pixels, and if frames keep averaging under 48 fps the scenes step down in resolution. A step that doesn't help is undone. Browsers without hardware acceleration get a version without shadows and reflections. The arcade paces itself separately.
 - **Motion lives in shaders.** The crust, clouds, stars and city lights move in the vertex shader; JavaScript only sets a few numbers per frame.
 - **Scrolling is smoothed once**, by Lenis. Scroll-linked motion should read the scroll position directly: a spring on top makes it trail behind the page.
+- **A phone's address bar changes nothing.** The canvas is as tall as the screen without the bar, and shots are framed for the part that shows with it, so the picture is never resized mid-scroll. For the same reason use `svh` and container queries on phones, not `vh` and `max-height` media queries.
 - **Avoid `backdrop-filter` and `mix-blend-mode`** on anything above the world. It moves constantly, so the browser would redo the effect on every frame. Use a near-solid background, and animate only `transform` and `opacity`.
 
 ## Contact email and WhatsApp
@@ -135,7 +136,7 @@ Without a database (a plain static host, or no `MONGODB_URI`), the arcade runs t
 - `api/leaderboard.js`, `api/runs.js`, `api/claim.js`: the leaderboard functions. Shared code is in `api/_lib/`: the MongoDB connection, the pilot cookie, board rules and HTTP helpers.
 - `src/styles.css`: theme tokens, layout, animation and responsive rules.
 
-The page works without WebGL, as the same trip painted in CSS. With `prefers-reduced-motion`, the opening, smooth scrolling, physics and everything that moves by itself are turned off; the picture then changes only with the scroll position.
+The page works without WebGL, as the same trip painted in CSS. That version also takes over when a graphics driver turns the shaders down, or when the browser takes the graphics card away from the page and doesn't give it back. With `prefers-reduced-motion`, the opening, smooth scrolling, physics and everything that moves by itself are turned off; the picture then changes only with the scroll position.
 
 ### Adding a project
 
@@ -146,7 +147,7 @@ npm install --no-save three-mesh-bvh
 node scripts/bake-shading.mjs
 ```
 
-A test checks that every project has a miniature and that the shading fits. Bandit is sculpted by `scripts/bake-bandit.mjs` the same way (it also needs `meshoptimizer`).
+Tests check that every project has a miniature, that the shading fits, and that the model stays clear of the filters and the title on phones. Bandit is sculpted by `scripts/bake-bandit.mjs` the same way (it also needs `meshoptimizer`).
 
 ### Where the pictures come from
 
@@ -168,13 +169,14 @@ The suite covers:
 - chat follow-ups, retries, reset, safe text rendering, mobile layout and scroll handoff (with and without reduced motion);
 - Gemini request grounding, validation, secret handling, timeouts and throttling using mocked provider responses;
 - the toolbelt physics;
-- the project stage: scrolling, picking by name, filters, keyboard use, feature highlights, and its fit at eight desktop and three phone sizes;
+- the project stage: scrolling, picking by name, filters, keyboard use, feature highlights, and its fit at eight desktop and seven phone sizes, upright and sideways;
 - that every project has a miniature with matching baked shading;
-- a full arcade flight, from nameless launch to claiming a spot on the leaderboard;
+- a full arcade flight, from nameless launch to claiming a spot on the leaderboard, and a start-up on a busy browser;
 - SMTP contact validation, fixed recipients, reply addresses, provider errors and throttling;
 - contact submissions, retries, WhatsApp and social links;
 - mobile navigation;
-- horizontal overflow at six widths;
+- horizontal overflow at six widths, and a phone's address bar coming and going;
+- dropped downloads, a lost graphics card and rejected shaders;
 - reduced motion and the version without WebGL.
 
 Screenshots are written to `test-results/`.

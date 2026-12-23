@@ -3,9 +3,11 @@ import { AnimatePresence, animate, motion, useReducedMotion } from 'framer-motio
 import { ArrowUp, Crown, Flame, Gauge, Hourglass, Magnet, Rocket, RotateCcw, Smartphone, Sparkles, Trophy, UserRound, Zap } from 'lucide-react';
 import { Digits, FadeUp, RevealText, ease, writeDigits } from '../components/ui.jsx';
 import { introDone, introSkipped } from '../lib/intro.js';
+import { onceOnScreen } from '../lib/onscreen.js';
 import { holdAmbient } from '../lib/ticker.js';
 import { POWERS, SECTOR_BONUS, SECTOR_SECONDS, SECTORS } from '../lib/arcade.js';
 import { TIERS, TOP, claimRun, finishRun, loadBoard, rememberedName, startRun, tierFor } from '../lib/leaderboard.js';
+import { glideToY } from '../lib/scroll.js';
 
 const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ArrowUp: 'up', w: 'up', W: 'up', ArrowDown: 'down', s: 'down', S: 'down' };
 const PERIODS = [['all', 'All time'], ['week', 'This week'], ['day', 'Today']];
@@ -319,14 +321,10 @@ export default function Arcade() {
       } catch { setFailed(true); }
       finally { introDone('arcade'); }
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      observer.disconnect();
-      boot();
-    }, { rootMargin: '500px' });
-    if (introSkipped()) observer.observe(element);
+    let unwatch = () => {};
+    if (introSkipped()) unwatch = onceOnScreen(element, boot, '500px');
     else boot();
-    return () => { cancelled = true; observer.disconnect(); engine.current?.dispose(); engine.current = null; };
+    return () => { cancelled = true; unwatch(); engine.current?.dispose(); engine.current = null; };
   }, [finish]);
 
   // The flight gets the GPU to itself: the world behind the page rests until it is over.
@@ -353,6 +351,9 @@ export default function Arcade() {
     hudApi.current?.(EMPTY_HUD);
     setCount(3);
     setPhase('countdown');
+    // The whole stage comes into view during the countdown, because in flight a finger on it steers instead of scrolling.
+    const { top, bottom, height } = host.current.getBoundingClientRect(), header = parseFloat(getComputedStyle(host.current).scrollMarginTop);
+    if (top < header || bottom > window.innerHeight) glideToY(window.scrollY + top - Math.max(header, (window.innerHeight - height) / 2));
   };
 
   const claim = async event => {

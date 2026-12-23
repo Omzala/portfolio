@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toolbelt } from '../data.js';
+import { onScreen, onceOnScreen } from '../lib/onscreen.js';
 
 // The tools rest on the Kármán line, where space begins. They are solid: they drop in, you can throw them
 // about, and past this height gravity is optional.
@@ -16,9 +17,7 @@ export default function Toolbelt() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     let cleanup = () => {};
     let cancelled = false;
-    const observer = new IntersectionObserver(async ([entry]) => {
-      if (!entry.isIntersecting) return;
-      observer.disconnect();
+    const unwatch = onceOnScreen(element, async () => {
       let Matter;
       try { Matter = (await import('matter-js')).default; } catch { return; }
       if (cancelled) return;
@@ -104,8 +103,7 @@ export default function Toolbelt() {
         if (run && !raf) { last = performance.now(); raf = requestAnimationFrame(tick); }
         if (!run && raf) { cancelAnimationFrame(raf); raf = 0; }
       };
-      const seen = new IntersectionObserver(([item]) => { visible = item.isIntersecting; sync(); });
-      seen.observe(element);
+      const unfollow = onScreen(element, seen => { visible = seen; sync(); });
       document.addEventListener('visibilitychange', sync);
       const resize = new ResizeObserver(() => {
         ({ width, height } = element.getBoundingClientRect());
@@ -118,7 +116,7 @@ export default function Toolbelt() {
       world.current = { setGravity: value => { engine.gravity.y = value; bodies.forEach(({ body }) => Body.setVelocity(body, { x: (Math.random() - 0.5) * 4, y: value ? 0 : -3 - Math.random() * 4 })); } };
       cleanup = () => {
         cancelAnimationFrame(raf);
-        seen.disconnect();
+        unfollow();
         resize.disconnect();
         document.removeEventListener('visibilitychange', sync);
         element.removeEventListener('pointerdown', down);
@@ -130,9 +128,8 @@ export default function Toolbelt() {
         blocks?.dispose();
         world.current = null;
       };
-    }, { rootMargin: '0px 0px -20% 0px' });
-    observer.observe(element);
-    return () => { cancelled = true; observer.disconnect(); cleanup(); };
+    }, '0px 0px -20% 0px');
+    return () => { cancelled = true; unwatch(); cleanup(); };
   }, []);
 
   const toggle = () => { world.current?.setGravity(zeroG ? 1 : 0); setZeroG(!zeroG); };

@@ -8,8 +8,11 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 export function chapterAt() {
   const about = byId('about'), stage = byId('work-stage'), reentry = byId('reentry'), contact = byId('contact');
   if (!about || !stage || !reentry || !contact) return 0;
-  const y = window.scrollY, vh = window.innerHeight, top = element => element.getBoundingClientRect().top + y;
-  const work = top(stage), end = Math.max(1, document.documentElement.scrollHeight - vh);
+  // The window's own height changes as a phone's address bar comes and goes; these two don't. The pinned stage is as
+  // tall as the screen with the bar showing, and the 3D world as tall as it is without.
+  const y = window.scrollY, vh = stage.firstElementChild.offsetHeight, full = document.querySelector('.world')?.offsetHeight ?? window.innerHeight;
+  const top = element => element.getBoundingClientRect().top + y;
+  const work = top(stage), end = Math.max(1, document.documentElement.scrollHeight - full);
   const knots = [0, top(about) - vh * 0.4, work, work + Math.max(1, stage.offsetHeight - vh), top(reentry) - vh * 0.7, top(contact) - vh * 0.3, end];
   let i = 1;
   while (i < knots.length - 1 && y > knots[i]) i++;

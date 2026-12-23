@@ -25,7 +25,7 @@ export default function Altimeter() {
     const busy = [...document.querySelectorAll('.arcade-grid, .contact-form')].some(element => {
       const rect = element.getBoundingClientRect();
       return rect.right > innerWidth - 240 && rect.top < innerHeight - 20 && rect.bottom > innerHeight - 105;
-    }) || (innerWidth < 900 && chapter > 1.9 && chapter < 3.05);
+    }) || ((innerWidth < 900 || innerHeight < 520) && chapter > 1.9 && chapter < 3.05);
     setShown(chapter > 0.03 && chapter < 5.8 && !busy);
   });
   return <button type="button" className={`altimeter${shown ? ' on' : ''}${dawn ? ' dawn' : ''}`} tabIndex={shown ? 0 : -1} aria-label="Back to top" onClick={() => scrollToId('home')}>

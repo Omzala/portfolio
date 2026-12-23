@@ -11,6 +11,14 @@ export function drawnInSoftware(renderer) {
   return /swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
 }
 
+// Browsers can take the graphics card away from a page, as phones do to one left in the background, and hand it
+// back later. three.js then uploads everything again except the pictures the card drew itself, so `draw` runs
+// once now and once more after each return.
+export function keepDrawn(renderer, draw) {
+  draw();
+  renderer.domElement.addEventListener('webglcontextrestored', draw);
+}
+
 // Creates a transparent renderer lit for deep space: a soft indigo fill, a warm key and a periwinkle rim.
 // Returns null when WebGL is unavailable so callers can show their fallback.
 // `adaptive` stages follow the page's render scale (see ticker.js); the arcade looks after its own.
@@ -34,14 +42,16 @@ export function createStage(host, { maxPixelRatio = 1.75, antialias = true, refl
   const scene = new THREE.Scene();
   let environment = null;
   if (reflections) {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const room = new RoomEnvironment();
-    // Only soft reflections are needed, so a small cube map looks the same and builds far faster.
-    environment = pmrem.fromScene(room, 0.04, 0.1, 100, { size: 64 });
-    scene.environment = environment.texture;
+    keepDrawn(renderer, () => {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const room = new RoomEnvironment();
+      // Only soft reflections are needed, so a small cube map looks the same and builds far faster.
+      environment = pmrem.fromScene(room, 0.04, 0.1, 100, { size: 64 });
+      scene.environment = environment.texture;
+      room.dispose?.();
+      pmrem.dispose();
+    });
     scene.environmentIntensity = 0.45;
-    room.dispose?.();
-    pmrem.dispose();
   }
   if (lights) {
     scene.add(new THREE.HemisphereLight(0xb4c3f6, 0x3a3566, 1.3));

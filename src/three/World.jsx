@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { introDone } from '../lib/intro.js';
 
 // Mounts the 3D world behind the page. `arrived` opens the scene once the curtain lifts, `onReady` hands the
-// world over to the hero, and `onFail` lets the page switch to its flat version.
+// world over to the hero, and `onFail` lets the page switch to its flat version, now or later.
 export default function World({ arrived, instant, onReady, onFail, onBandit }) {
   const host = useRef(null);
   const world = useRef(null);
@@ -16,7 +16,7 @@ export default function World({ arrived, instant, onReady, onFail, onBandit }) {
     (async () => {
       try {
         const { createWorld } = await import('./world/world.js');
-        const made = await createWorld(host.current, { onBandit: (...at) => track.current?.(...at) });
+        const made = await createWorld(host.current, { onBandit: (...at) => track.current?.(...at), onLost: onFail });
         if (cancelled) { made?.dispose(); return; }
         if (!made) { onFail(); return; }
         world.current = made;

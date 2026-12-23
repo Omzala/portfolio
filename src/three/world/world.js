@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { compileScene, drawnInSoftware, prefersReducedMotion } from '../stage.js';
+import { compileScene, drawnInSoftware, keepDrawn, prefersReducedMotion } from '../stage.js';
 import { ambientHeld, dropToLightestScale, onRenderScale, renderScale, runWhileVisible } from '../../lib/ticker.js';
 import { createBandit, readBandit } from './bandit.js';
 import { createClouds } from './clouds.js';
@@ -69,8 +69,9 @@ const loadMap = async url => {
 };
 
 // One canvas behind the whole page. `onBandit` hears where Bandit is on screen (centre, height in px, and
-// whether Bandit is standing on the salt), so the speech bubble and the button can follow.
-export async function createWorld(host, { onBandit } = {}) {
+// whether Bandit is standing on the salt), so the speech bubble and the button can follow. `onLost` hears when
+// the browser has taken the graphics card away for good.
+export async function createWorld(host, { onBandit, onLost } = {}) {
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); } catch { return null; }
   const reduced = prefersReducedMotion();
@@ -131,7 +132,7 @@ export async function createWorld(host, { onBandit } = {}) {
 
   // Soft reflections come from the sky itself: one small environment per mood.
   const environments = {};
-  {
+  keepDrawn(renderer, () => {
     const uniforms = { ...sky.uniforms, uFloor: { value: new THREE.Color() } };
     const room = new THREE.Scene();
     const shell = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 24), new THREE.ShaderMaterial({
@@ -149,7 +150,7 @@ export async function createWorld(host, { onBandit } = {}) {
     generator.dispose();
     shell.geometry.dispose();
     shell.material.dispose();
-  }
+  });
 
   function paintSky(mood) {
     const u = sky.uniforms;
@@ -158,7 +159,7 @@ export async function createWorld(host, { onBandit } = {}) {
     u.uMoonTint.value.copy(mood.moon); u.uMoonLight.value = mood.moonLight;
   }
 
-  const showcase = createShowcase({ environment: environments.space, shading, tones: Object.fromEntries(projects.map(project => [project.id, project.color])), shadows: !software });
+  const showcase = createShowcase({ shading, tones: Object.fromEntries(projects.map(project => [project.id, project.color])), shadows: !software });
 
   /* ───────── Mirror: a second, low look at whatever stands on the salt ───────── */
   const mirror = rich ? new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 }) : null;
@@ -193,17 +194,23 @@ export async function createWorld(host, { onBandit } = {}) {
   };
 
   /* ───────── Framing ───────── */
-  let width = 1, height = 1, tall = false, distance = 28, shift = 0.17, home = name.layout({});
+  // Shots are framed for the top `framed` pixels, the part a phone's address bar never covers (see .world in styles.css).
+  const uncovered = host.appendChild(document.createElement('i'));
+  let width = 1, height = 1, framed = 1, fitted = '', tall = false, distance = 28, shift = 0.17, home = name.layout({});
   const resize = () => {
-    width = window.innerWidth; height = window.innerHeight;
-    if (!width || !height) return;
+    if (!host.clientWidth || !host.clientHeight) return;
+    width = host.clientWidth; height = host.clientHeight; framed = uncovered.clientHeight;
     // Sharp, but never more than about three million pixels, whatever the screen.
     const ratio = Math.min(window.devicePixelRatio, small ? 1.6 : 1.75, Math.max(0.9, Math.sqrt(3.2e6 / (width * height)))) * renderScale();
+    // Resizing a canvas wipes it, so an address bar coming and going must not count as a change of size.
+    const size = [width, height, framed, ratio].join();
+    if (size === fitted) return;
+    fitted = size;
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false);
     sky.starUniforms.uPixelRatio.value = ratio;
     mirror?.setSize(Math.round(width * ratio * 0.5), Math.round(height * ratio * 0.5));
-    camera.aspect = width / height;
+    camera.aspect = width / framed;
     const stacked = camera.aspect < 0.86;
     if (stacked !== tall) { tall = stacked; home = name.layout({ stacked }); }
     camera.fov = tall ? 44 : 36;
@@ -211,7 +218,8 @@ export async function createWorld(host, { onBandit } = {}) {
     const share = tall ? 0.9 : camera.aspect > 2 ? 0.72 : 0.84;
     distance = home.width / share / (2 * Math.tan(rad(camera.fov / 2)) * camera.aspect);
     shift = tall ? 0.02 : 0.17;
-    showcase.resize(width, height, tall);
+    camera.setViewOffset(width, framed, 0, 0, width, height);
+    showcase.resize(width, height, framed);
   };
   const unfollow = onRenderScale(resize);
   window.addEventListener('resize', resize);
@@ -262,6 +270,7 @@ export async function createWorld(host, { onBandit } = {}) {
     sky.starUniforms.uStars.value = mood.stars;
     scene.environment = environments[rising ? 'dusk' : landing ? 'dawn' : 'space'];
     scene.environmentIntensity = 0.62;
+    showcase.scene.environment = environments.space;
     hemisphere.color.copy(mood.sky); hemisphere.groundColor.copy(mood.ground); hemisphere.intensity = mood.fill;
     key.color.copy(mood.key); key.intensity = mood.keyLight;
     back.color.copy(mood.back); back.intensity = mood.backLight;
@@ -284,7 +293,8 @@ export async function createWorld(host, { onBandit } = {}) {
     }
     const risen = arrival < 0 ? 0 : outCubic(arrival / 3.4);
     const height = rising ? lerp(0.035, tall ? 0.235 : 0.155, risen) + j * 0.12 : track(tall ? [0.8, 0.5, 1, 0.9] : [1, 0.08, 1.9, 0.62, 3, 0.62, 3.8, 0.12], j);
-    const side = rising ? (tall ? 0.085 : 0.155) : track([1, 0.1, 3, -0.1, 3.8, 0.3], j);
+    // Late in the trip the Moon hangs well to the right, clear of the mothership's headline however wide the screen is.
+    const side = rising ? (tall ? 0.085 : 0.155) : track([1, 0.1, 3, -0.1, 3.8, 0.3 * Math.max(1, camera.aspect / 1.6)], j);
     aim.set(side, height, -1).normalize();
     u.uMoon.value.set(aim.x, aim.y, aim.z, rising ? (tall ? 0.105 : 0.118) : track([1, 0.042, 3, 0.042, 3.7, 0.075], j));
     u.uGlowDir.value.copy(aim);
@@ -315,7 +325,8 @@ export async function createWorld(host, { onBandit } = {}) {
       const away = smooth(3.24, 3.6, j) * (1 - smooth(4.2, 4.5, j));
       camera.position.set(0, 0, 0);
       pitch = lerp(-Math.min(dip, 0.9) - Math.atan((1 - 2 * (track(LIMB, j) + lean.y * 0.012)) * tan), 0, away);
-      aim.set(0, -1, 0).lerp(spot.set((tall ? 0.45 : -0.66) * tan * camera.aspect, (tall ? -0.3 : -0.2) * tan, -1), away).normalize();
+      const [globeX, globeY] = tall ? [0.45, -0.3] : framed < 520 ? [0.94, 0.1] : [-0.66, -0.2];
+      aim.set(0, -1, 0).lerp(spot.set(globeX * tan * camera.aspect, globeY * tan, -1), away).normalize();
       facingEarth.copy(aim).negate();
       aim.multiplyScalar(EARTH_RADIUS + altitude);
       sky.uniforms.uPlanet.value.set(aim.x, aim.y, aim.z, EARTH_RADIUS);
@@ -327,7 +338,7 @@ export async function createWorld(host, { onBandit } = {}) {
     }
     camera.rotation.set(pitch + lean.y * 0.006, -lean.x * (grounded ? 0.018 : 0.009), 0);
     camera.updateProjectionMatrix();
-    camera.projectionMatrix.elements[9] = lens;
+    camera.projectionMatrix.elements[9] += lens * (framed / height);
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld();
     sky.uniforms.uAir.value = grounded ? 0 : smooth(SWAP_UP, 0.8, j) * (1 - smooth(4.4, 4.58, j) * 0.4);
@@ -414,7 +425,7 @@ export async function createWorld(host, { onBandit } = {}) {
     look.x = watching ? clamp((pointer.x - screen.x) * 1.3, -1, 1) : 0;
     look.y = watching ? clamp((screen.y - pointer.y) * 1.3, -1, 1) : 0;
     bandit.update(dt, clock, { look, fly, thrust, wave });
-    onBandit?.((screen.x * 0.5 + 0.5) * width, (0.5 - screen.y * 0.5) * height, ((2.8 * scale) / (2 * tan * Math.max(1, camera.position.distanceTo(spot)))) * height, j < 0.1 && landed);
+    onBandit?.((screen.x * 0.5 + 0.5) * width, (0.5 - screen.y * 0.5) * height, ((2.8 * scale) / (2 * tan * Math.max(1, camera.position.distanceTo(spot)))) * framed, j < 0.1 && landed);
   }
 
   const frame = dt => {
@@ -452,14 +463,19 @@ export async function createWorld(host, { onBandit } = {}) {
   // Shaders compile in parallel first, both halves of the journey included, so scrolling never stalls.
   [desert, bandit.root, earth.lights, clouds.mesh, veil].forEach(object => { object.visible = true; });
   scene.environment = environments.dusk;
+  showcase.scene.environment = environments.space;
   showcase.build(projects[0].id).group.visible = true;
   await Promise.all([compileScene(renderer, scene, camera), compileScene(renderer, showcase.scene, showcase.camera)]);
+  // A graphics driver that turns one of them down would leave a black page, so that counts as having no WebGL.
+  const gl = renderer.getContext();
+  if (renderer.info.programs.some(({ program }) => !gl.getProgramParameter(program, gl.LINK_STATUS))) { dispose(); return null; }
   frame(0);
   if (reduced) {
     // Nothing moves by itself; the picture changes only when the page scrolls.
     const redraw = () => frame(0);
     window.addEventListener('scroll', redraw, { passive: true });
     window.addEventListener('resize', redraw);
+    canvas.addEventListener('webglcontextrestored', redraw);
     stop = () => { window.removeEventListener('scroll', redraw); window.removeEventListener('resize', redraw); };
   } else {
     stop = runWhileVisible(host, dt => {
@@ -477,25 +493,37 @@ export async function createWorld(host, { onBandit } = {}) {
       frame(step);
     }, { alwaysOn: true });
   }
+  // A graphics card taken away mostly comes straight back (see keepDrawn). Four seconds without it on a page
+  // somebody is looking at means it won't.
+  canvas.addEventListener('webglcontextlost', () => {
+    let waited = 0;
+    const waiting = setInterval(() => {
+      if (!gl.isContextLost() || !canvas.isConnected) clearInterval(waiting);
+      else if (!document.hidden && ++waited === 4) { clearInterval(waiting); onLost?.(); }
+    }, 1000);
+  });
 
   return {
-    renderer, camera, bandit, sky, state, live,
+    renderer, camera, bandit, sky, showcase, state, live,
     arrive,
     poke() { bandit.trick(); if (!tall && state.chapter < 0.1) setTimeout(() => ring(home.spot.x, home.spot.z, 0.7), 1000); },
     // Holds the journey at one chapter (screenshots and tests) or lets go of it again.
     hold(chapter, time) { state.held = chapter; if (time !== undefined) clock = time; if (chapter !== null) { state.chapter = chapter; frame(0); } },
     draw: frame,
-    dispose() {
-      stop();
-      unfollow();
-      window.removeEventListener('resize', resize);
-      window.removeEventListener('pointermove', onPointer);
-      scene.traverse(object => { object.geometry?.dispose(); [object.material].flat().forEach(material => material?.dispose?.()); });
-      Object.values(environments).forEach(texture => texture.dispose());
-      [moonMap, coast, globe, noiseMap].forEach(texture => texture.dispose());
-      showcase.dispose(); salt.dispose(); name.dispose(); bandit.dispose(); mirror?.dispose();
-      renderer.dispose();
-      canvas.remove();
-    },
+    dispose,
   };
+
+  function dispose() {
+    stop();
+    unfollow();
+    window.removeEventListener('resize', resize);
+    window.removeEventListener('pointermove', onPointer);
+    scene.traverse(object => { object.geometry?.dispose(); [object.material].flat().forEach(material => material?.dispose?.()); });
+    Object.values(environments).forEach(texture => texture.dispose());
+    [moonMap, coast, globe, noiseMap].forEach(texture => texture.dispose());
+    showcase.dispose(); salt.dispose(); name.dispose(); bandit.dispose(); mirror?.dispose();
+    renderer.dispose();
+    canvas.remove();
+    uncovered.remove();
+  }
 }

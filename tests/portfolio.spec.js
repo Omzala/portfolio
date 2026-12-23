@@ -16,7 +16,10 @@ test('the opening lifts, then the 3D world and every section render without erro
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await expect(page.locator('.preloader')).toBeVisible();
+  const seam = await page.locator('.thread').evaluate(thread => thread.getBoundingClientRect().top / innerHeight);
   await expect(page.locator('.preloader')).toHaveCount(0, { timeout: 40000 });
+  // The thread of light lies on the horizon of the scene it opens onto.
+  expect(seam).toBeCloseTo(await page.evaluate(() => { const { camera } = window.__world; return 0.5 - camera.position.clone().set(0, 0, -1e6).project(camera).y / 2; }), 2);
   await expect(page.getByRole('heading', { level: 1, name: 'Om Zala' })).toBeVisible();
   await expect(page.locator('.world canvas')).toHaveCount(1);
   await expect(page.locator('html')).not.toHaveClass(/flat/);
@@ -178,6 +181,8 @@ test('the arcade flies without a name, then lets the pilot claim a spot on the b
   await launch.click();
   await expect(stage).toHaveAttribute('data-status', 'playing', { timeout: 10000 });
   await expect(stage).toBeFocused();
+  // Launching brings the whole stage into view, because in flight a finger on it steers instead of scrolling.
+  await expect(stage).toBeInViewport({ ratio: 1 });
   await page.keyboard.down('ArrowLeft');
   await page.waitForTimeout(400);
   await page.keyboard.up('ArrowLeft');
@@ -212,6 +217,31 @@ test('the arcade flies without a name, then lets the pilot claim a spot on the b
   await toSection(page, 'arcade');
   await expect(page.locator('.board-list')).toContainText(pilot);
   await expect(page.getByText(`Welcome back, ${pilot}.`)).toBeVisible();
+});
+
+// A busy browser can hand over several visibility reports at once, oldest first. They are all held back here until
+// the page has scrolled, so the first thing the arcade hears is "off screen" and "on screen" together.
+test('the arcade starts even when visibility reports arrive all at once', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Native = window.IntersectionObserver, late = [];
+    window.__held = [];
+    window.IntersectionObserver = class extends Native {
+      constructor(callback, options) {
+        let mine = [];
+        const deliver = () => { const batch = mine; mine = []; if (batch.length) callback(batch, this); };
+        super(entries => { mine.push(...entries); if (window.__held) window.__held.push(...entries); else deliver(); }, options);
+        late.push(deliver);
+      }
+    };
+    window.__catchUp = () => { window.__held = null; late.forEach(deliver => deliver()); };
+  });
+  const reports = count => page.waitForFunction(count => window.__held.filter(entry => entry.target.matches('.game-stage')).length === count, count);
+  await page.goto(HOME);
+  await reports(1);
+  await toSection(page, 'arcade');
+  await reports(2);
+  await page.evaluate(() => window.__catchUp());
+  await expect(page.getByRole('button', { name: /Launch/ })).toBeEnabled({ timeout: 30000 });
 });
 
 // Sectors and power-ups change the rules mid-flight. The dev server exposes the engine so the test
@@ -286,26 +316,92 @@ test('mobile navigation works and nothing overflows sideways', async ({ page }) 
   await page.screenshot({ path: 'test-results/mobile-hero.png' });
 });
 
-test('on phones each project fits its half of the stage, down to small screens', async ({ page }) => {
-  for (const [width, height] of [[390, 844], [375, 667], [360, 640]]) {
+// Where the open project's parts are on screen, in px from the top. The miniature is measured from its own vertices.
+const layout = page => page.evaluate(() => {
+  const box = selector => { const element = document.querySelector(selector), { top, bottom, left, right } = element.getBoundingClientRect(); return element.offsetParent ? { top, bottom, left, right } : null; };
+  const { scene, camera } = window.__world.showcase, spot = camera.position.clone(), model = { top: Infinity, bottom: -Infinity };
+  scene.children.filter(child => child.isGroup && child.visible).forEach(group => group.traverse(({ isMesh, geometry, matrixWorld }) => {
+    if (!isMesh) return;
+    for (let i = 0; i < geometry.attributes.position.count; i++) {
+      const y = (0.5 - spot.fromBufferAttribute(geometry.attributes.position, i).applyMatrix4(matrixWorld).project(camera).y / 2) * document.querySelector('.world').clientHeight;
+      model.top = Math.min(model.top, y); model.bottom = Math.max(model.bottom, y);
+    }
+  }));
+  return { model, filters: box('.filters'), title: box('.project.on h3 button'), last: box('.project.on .features li:last-child'), way: box('.project.on .project-body > .magnetic, .project.on .private-note'), nav: box('.work-nav'), height: innerHeight };
+});
+
+test('on phones every project fits: miniature, story and the way on, down to small screens', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  // What an iPhone and two small phones show with the address bar in place, and a taller one without it.
+  for (const [width, height] of [[390, 664], [375, 553], [360, 640], [390, 844]]) {
     await page.setViewportSize({ width, height });
-    await page.goto(HOME);
-    for (const index of [0, 5]) {
+    for (let index = 0; index < 9; index++) {
+      const where = `${width}×${height}, project ${index}`;
       await toProject(page, index);
-      const open = page.locator('.project.on');
-      await expect(open).toHaveCount(1);
+      await expect(page.locator('.project').nth(index)).toHaveClass(/\bon\b/);
       await expect(page.locator('.project:not(.on)').first()).toBeHidden();
-      await expect(open.getByRole('heading', { level: 3 })).toHaveText(index ? 'Task Manager + MOM' : 'Anvee Interiors');
-      const link = open.getByRole('link', { name: 'Visit the site' });
-      await expect(link).toBeInViewport({ ratio: 1 });
-      // Nothing spills over the way out: the last feature ends above the link.
-      const last = await open.locator('.features li').last().boundingBox(), way = await link.boundingBox();
-      expect(last.y + last.height, `${width}×${height}, project ${index}`).toBeLessThanOrEqual(way.y + 1);
-      await expect(page.getByRole('button', { name: 'Next project' })).toBeInViewport({ ratio: 1 });
+      // The miniature comes to rest between the filters and the title.
+      await expect.poll(async () => { const { model, filters, title } = await layout(page); return model.top >= (filters?.bottom ?? 64) && model.bottom <= title.top; }, { message: `${where}, miniature` }).toBe(true);
+      const { model, last, way, nav, height: screen } = await layout(page);
+      expect(model.bottom - model.top, `${where}, size of the miniature`).toBeGreaterThan(110);
+      expect(last.bottom, `${where}, features end above the way out`).toBeLessThanOrEqual(way.top + 1);
+      expect(way.right, `${where}, the way out stays clear of the arrows`).toBeLessThanOrEqual(nav.left);
+      expect(Math.max(way.bottom, nav.bottom), `${where}, bottom row`).toBeLessThanOrEqual(screen);
     }
   }
+  await toProject(page, 5);
   await page.getByRole('button', { name: 'Next project' }).click();
   await expect(page.locator('.project.on').getByRole('heading', { level: 3 })).toHaveText('Performance Management');
+});
+
+test('on a phone held sideways the intro and the projects fit, and the header makes way', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 340 });
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  for (const name of ['See the work', 'Play the arcade']) await expect(page.getByRole('link', { name })).toBeInViewport({ ratio: 1 });
+  for (const [width, height] of [[844, 340], [667, 331], [932, 370]]) {
+    await page.setViewportSize({ width, height });
+    for (const index of [0, 4, 6]) {
+      const where = `${width}×${height}, project ${index}`;
+      await toProject(page, index);
+      await expect(page.locator('.project').nth(index)).toHaveClass(/\bon\b/);
+      const { last, way, nav, height: screen } = await layout(page);
+      expect(last.bottom, `${where}, features end above the way out`).toBeLessThanOrEqual(way.top + 1);
+      expect(way.right <= nav.left || way.bottom <= nav.top, `${where}, the way out stays clear of the arrows`).toBe(true);
+      expect(Math.max(way.bottom, nav.bottom), `${where}, bottom row`).toBeLessThanOrEqual(screen);
+    }
+  }
+  await expect(page.locator('.site-header')).not.toBeInViewport();
+  await page.evaluate(() => window.scrollBy({ top: -60, behavior: 'instant' }));
+  await expect(page.locator('.site-header')).toBeInViewport({ ratio: 1 });
+});
+
+// More of the page shows once a phone's address bar slides away. Chromium has no such bar, so the heights an iPhone
+// reports with and without it (`svh`, and `lvh` or `vh`) are written into the styles here.
+test('a phone’s address bar can come and go without the scene being resized or reframed', async ({ page }) => {
+  await page.route('**/src/styles.css*', async route => {
+    const response = await route.fetch(), px = height => (_, share) => `${(share * height) / 100}px`;
+    await route.fulfill({ response, body: (await response.text()).replace(/([\d.]+)svh/g, px(664)).replace(/([\d.]+)l?vh/g, px(745)) });
+  });
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  const look = () => page.evaluate(() => {
+    const { renderer: { domElement: canvas }, camera, state, live } = window.__world;
+    return { canvas: [canvas.width, canvas.height, canvas.clientHeight], camera: camera.position.toArray().map(Math.round), chapter: state.chapter.toFixed(3), progress: live.work.progress.toFixed(3), room: live.work.band };
+  });
+  for (const place of [() => toSection(page, 'home'), () => toProject(page, 3), () => toSection(page, 'contact')]) {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await place();
+    await page.waitForTimeout(1200);
+    const before = await look();
+    expect(before.canvas[2]).toBe(745);
+    await page.setViewportSize({ width: 390, height: 745 });
+    await page.waitForTimeout(600);
+    expect(await look()).toEqual(before);
+  }
 });
 
 test('reduced motion skips the opening and smooth scrolling and keeps content visible', async ({ page }) => {
@@ -329,6 +425,42 @@ test('a dropped download is tried again instead of losing the 3D world', async (
   await page.waitForFunction(() => window.__world, null, { timeout: 40000 });
   expect(drops).toBeGreaterThan(2);
   await expect(page.locator('html')).not.toHaveClass(/flat/);
+});
+
+test('losing the graphics card costs nothing if it comes back, and leaves the flat page if it does not', async ({ page }) => {
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  await expect(page.getByRole('button', { name: /Poke Bandit/ })).toBeVisible();
+  // The average colour of the stem of the L, read back from the canvas. It shows whether the letters are lit properly.
+  const tone = () => page.evaluate(() => {
+    const { renderer, draw } = window.__world, gl = renderer.getContext(), { width, height } = renderer.domElement, w = Math.round(width * 0.02), h = Math.round(height * 0.06), pixels = new Uint8Array(w * h * 4);
+    draw(0);
+    gl.readPixels(Math.round(width * 0.716), Math.round(height * 0.4), w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return [0, 1, 2].map(channel => pixels.filter((_, i) => i % 4 === channel).reduce((sum, value) => sum + value, 0) / (w * h));
+  });
+  const before = await tone();
+  await page.evaluate(() => { window.__card = window.__world.renderer.getContext().getExtension('WEBGL_lose_context'); window.__card.loseContext(); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.__card.restoreContext());
+  await expect.poll(async () => Math.max(...(await tone()).map((value, channel) => Math.abs(value - before[channel]))), { timeout: 20000 }).toBeLessThan(4);
+
+  await page.evaluate(() => window.__card.loseContext());
+  await expect(page.locator('html')).toHaveClass(/flat/, { timeout: 15000 });
+  await expect(page.locator('.hero-name')).toHaveText('Om Zala');
+  // Bandit's button goes along, from the model to the drawing.
+  const middle = async locator => { const { x, width } = await locator.boundingBox(); return x + width / 2; };
+  expect(Math.abs(await middle(page.getByRole('button', { name: /Poke Bandit/ })) - await middle(page.locator('.hero-raccoon')))).toBeLessThan(10);
+});
+
+test('a graphics driver that turns the shaders down gets the flat page, not a black one', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { LINK_STATUS, prototype } = WebGL2RenderingContext, ask = prototype.getProgramParameter;
+    prototype.getProgramParameter = function (program, name) { return name === LINK_STATUS ? false : ask.call(this, program, name); };
+  });
+  await page.goto(HOME);
+  await expect(page.locator('html')).toHaveClass(/flat/, { timeout: 40000 });
+  await expect(page.locator('.hero-name')).toHaveText('Om Zala');
+  await expect(page.locator('.world')).toHaveCount(0);
 });
 
 test('the page stays usable if WebGL is unavailable', async ({ page }) => {

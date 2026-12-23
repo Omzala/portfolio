@@ -29,10 +29,10 @@ export default function Work({ flat }) {
   useEffect(() => {
     live.work.ids = list.map(({ id }) => id);
     const measure = () => {
-      const rect = wrap.current.getBoundingClientRect(), vh = window.innerHeight;
-      const share = clamp(-rect.top / Math.max(1, rect.height - vh), 0, 1);
+      const rect = wrap.current.getBoundingClientRect(), pinned = wrap.current.firstElementChild.offsetHeight;
+      const share = clamp(-rect.top / Math.max(1, rect.height - pinned), 0, 1);
       const progress = clamp(share * (last + REST * 2) - REST, 0, last);
-      Object.assign(live.work, { height: vh, top: rect.top > 0 ? rect.top : rect.bottom < vh ? rect.bottom - vh : 0, progress: reduce ? Math.round(progress) : progress });
+      Object.assign(live.work, { top: rect.top > 0 ? rect.top : Math.min(0, rect.bottom - pinned), progress: reduce ? Math.round(progress) : progress });
       setIndex(Math.round(progress));
     };
     measure();
@@ -42,9 +42,20 @@ export default function Work({ flat }) {
     return () => { live.work.measure = null; window.removeEventListener('scroll', measure); window.removeEventListener('resize', measure); };
   }, [list, last, reduce]);
 
+  // How much of the stage is free for the miniature when the story sits below it, as on phones.
+  useEffect(() => {
+    const place = () => {
+      const [pin, side, bar] = ['.work-pin', '.work-side', '.filters'].map(name => wrap.current.querySelector(name).getBoundingClientRect());
+      live.work.band = side.width > pin.width * 0.7 ? [bar.height ? bar.bottom - pin.top : 72, side.top - pin.top] : null;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, []);
+
   const yFor = i => {
-    const rect = wrap.current.getBoundingClientRect();
-    return window.scrollY + rect.top + ((i + (i ? REST : 0)) / (last + REST * 2 || 1)) * (rect.height - window.innerHeight);
+    const rect = wrap.current.getBoundingClientRect(), pinned = wrap.current.firstElementChild.offsetHeight;
+    return window.scrollY + rect.top + ((i + (i ? REST : 0)) / (last + REST * 2 || 1)) * (rect.height - pinned);
   };
   const go = i => glideToY(yFor(clamp(i, 0, last)));
   const choose = item => { setFilter(item); setFeature(-1); requestAnimationFrame(() => scrollToY(yFor(0))); };

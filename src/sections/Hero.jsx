@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import { ArrowDown, ArrowUpRight, Gamepad2 } from 'lucide-react';
 import { Magnetic, ease } from '../components/ui.jsx';
@@ -14,7 +14,10 @@ export default function Hero({ ready, world, flat, follow }) {
   const poke = () => { setPokes(count => count + 1); world?.poke(); };
 
   // The world reports where Bandit is on screen; a real button sits over Bandit, and the bubble beside the helmet.
-  useEffect(() => {
+  // A layout effect, because it has to let go in the same step as the page turns flat: the world can draw a last
+  // frame or two after that.
+  useLayoutEffect(() => {
+    if (flat) return undefined;
     follow.current = (x, y, size, standing) => {
       const show = standing ? 'on' : 'off';
       if (button.current.dataset.show !== show) { button.current.dataset.show = show; bubble.current.dataset.show = show; button.current.tabIndex = standing ? 0 : -1; }
@@ -28,7 +31,7 @@ export default function Hero({ ready, world, flat, follow }) {
       bubble.current.style.transform = `translate3d(${(x + size * (left ? -0.3 : 0.3)).toFixed(1)}px, ${(y - size * 0.42).toFixed(1)}px, 0)`;
     };
     return () => { follow.current = null; };
-  }, [follow]);
+  }, [follow, flat]);
 
   // The words clear off as the climb begins, before the ground tilts up behind them.
   const { scrollY } = useScroll();
@@ -39,8 +42,9 @@ export default function Hero({ ready, world, flat, follow }) {
     <h1 className={flat ? 'hero-name' : 'sr-only'}>Om Zala</h1>
     {flat && <div className="hero-moon" aria-hidden="true" />}
     {flat && <RaccoonArt className="hero-raccoon" />}
-    <button type="button" className="bandit-button" ref={button} data-show={flat ? 'flat' : 'off'} aria-label="Poke Bandit, the raccoon astronaut" data-cursor="Poke" onClick={poke} />
-    <div className="bubble-spot" ref={bubble} data-show={flat ? 'flat' : 'off'}><p className="bubble" aria-live="polite" key={pokes}>{banditLines[pokes % banditLines.length]}</p></div>
+    {/* Keyed, so that going flat mid-visit starts these two afresh, without the places the world gave them. */}
+    <button key={`poke-${flat}`} type="button" className="bandit-button" ref={button} data-show={flat ? 'flat' : 'off'} aria-label="Poke Bandit, the raccoon astronaut" data-cursor="Poke" onClick={poke} />
+    <div key={`bubble-${flat}`} className="bubble-spot" ref={bubble} data-show={flat ? 'flat' : 'off'}><p className="bubble" aria-live="polite" key={pokes}>{banditLines[pokes % banditLines.length]}</p></div>
     <motion.div className="hero-foot shell" style={{ opacity: fade }}>
       <motion.div className="hero-copy" {...rise(1.5)}>
         <p>Full stack developer from Vadodara, India. I build delightful MERN apps with a sprinkle of AI, and sweat the tiny details.</p>

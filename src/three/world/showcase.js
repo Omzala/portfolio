@@ -5,12 +5,13 @@ import { live } from './live.js';
 import { MINIATURES, buildMiniature } from './miniatures/index.js';
 
 const { clamp, lerp } = THREE.MathUtils;
+// How far the miniatures reach from the middle of the stage at any angle, in units: up, down and to either side.
+export const REACH = { up: 1.5, down: 1.25, side: 1.78 };
 
 // The project miniatures in orbit. They share the world's canvas but have their own camera and lights, and
 // are drawn over the Earth. One stands on stage at a time; scrolling carries it off and brings in the next.
-export function createShowcase({ environment, shading, tones, shadows }) {
+export function createShowcase({ shading, tones, shadows }) {
   const scene = new THREE.Scene();
-  scene.environment = environment;
   scene.environmentIntensity = 0.85;
   const camera = new THREE.PerspectiveCamera(26, 1, 0.5, 60);
   scene.add(new THREE.HemisphereLight(0xb9c7f8, 0x9484aa, 1.35));
@@ -60,19 +61,25 @@ export function createShowcase({ environment, shading, tones, shadows }) {
     return model;
   };
 
-  const state = { spin: 0, velocity: 0, width: 1, height: 1, tall: false };
-  const resize = (width, height, tall) => {
-    Object.assign(state, { width, height, tall });
-    const aspect = width / height;
-    // Each chunk of ground is about 3.1 units across; give it a set share of the width, but never let it outgrow the height.
-    const share = tall ? 0.8 : aspect < 1.25 ? 0.5 : 0.43;
-    const seen = Math.max(3.1 / share / aspect, tall ? 7.6 : 4.5);
-    camera.aspect = aspect;
+  // `seen` is how many units fit from top to bottom, and the middle of the stage sits at (centreX, centreY), where
+  // -1 and 1 are the edges. The view is `framed` pixels tall; the canvas may run on below it (see world.js).
+  const state = { spin: 0, velocity: 0, width: 1, height: 1, framed: 1, band: undefined, seen: 4.5, centreX: 0.4, centreY: 0.02 };
+  const fit = () => {
+    const { width, height, framed } = state, aspect = width / framed, band = live.work.band;
+    if (band) {
+      // Above the project's story, as large as the gap allows.
+      const unit = Math.min((band[1] - band[0] - 12) / (REACH.up + REACH.down), (width * 0.92) / (REACH.side * 2));
+      const middle = (band[0] + band[1] + (REACH.up - REACH.down) * unit) / 2;
+      Object.assign(state, { band, seen: framed / unit, centreX: 0, centreY: 1 - (2 * middle) / framed });
+    } else {
+      // Beside it. The ground is about 3.1 units across: give it a set share of the width, but never let it outgrow the height.
+      Object.assign(state, { band, seen: Math.max(3.1 / (aspect < 1.25 ? 0.5 : 0.43) / aspect, 4.5), centreX: 0.4, centreY: 0.02 });
+    }
     camera.far = 80;
-    camera.position.set(0, 0, seen / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    camera.updateProjectionMatrix();
-    state.seen = seen;
+    camera.position.set(0, 0, state.seen / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    camera.setViewOffset(width, framed, 0, 0, width, height);
   };
+  const resize = (width, height, framed) => { Object.assign(state, { width, height, framed }); fit(); };
 
   // Eases p so every project holds the stage for a while before handing over.
   const settle = p => { const whole = Math.floor(p), t = clamp((p - whole - 0.26) / 0.48, 0, 1); return whole + t * t * (3 - 2 * t); };
@@ -80,13 +87,13 @@ export function createShowcase({ environment, shading, tones, shadows }) {
   const update = (dt, t, pointer) => {
     live.work.measure?.();
     const { ids, progress, top, feature } = live.work;
-    const offstage = clamp(top / state.height, -1.2, 1.2);
+    const offstage = clamp(top / state.framed, -1.2, 1.2);
     if (!ids.length || Math.abs(offstage) >= 1.15) return false;
+    if (live.work.band !== state.band) fit();
     // The stage scrolls in and out with the page, so the camera's centre follows it.
-    const centreX = state.tall ? 0 : 0.4, centreY = state.tall ? 0.37 : 0.02;
     camera.updateProjectionMatrix();
-    camera.projectionMatrix.elements[8] = -centreX;
-    camera.projectionMatrix.elements[9] = -(centreY - offstage * 2);
+    camera.projectionMatrix.elements[8] = -state.centreX;
+    camera.projectionMatrix.elements[9] -= (state.centreY - offstage * 2) * (state.framed / state.height);
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 
     state.velocity = live.work.drag ? live.work.drag / Math.max(dt, 0.008) : state.velocity * Math.exp(-2.6 * dt);
@@ -105,7 +112,7 @@ export function createShowcase({ environment, shading, tones, shadows }) {
       if (!near) return;
       shown = true;
       const away = Math.min(Math.abs(o), 1), swing = Math.sin(o * Math.PI * 0.5);
-      model.group.position.set(swing * (state.tall ? 0.7 : 1.5), -0.42 - o * state.seen * 0.92 + Math.sin(t * 0.8 + i) * 0.045, -away * 1.6);
+      model.group.position.set(swing * (state.band ? 0.7 : 1.5), -0.42 - o * state.seen * 0.92 + Math.sin(t * 0.8 + i) * 0.045, -away * 1.6);
       model.group.rotation.set(0.3 - swing * 0.35 + pointer.y * -0.07, -0.46 + o * 1.9 + pointer.x * 0.24 + state.spin, Math.sin(t * 0.55 + i) * 0.018 + swing * 0.12);
       model.group.scale.setScalar(1 - away * 0.22);
       const active = Math.abs(o) < 0.5 ? feature : -1;

@@ -4,7 +4,7 @@
 // keeps the picture crisp and the frame cost low on integrated graphics.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { glowTexture } from './stage.js';
+import { glowTexture, keepDrawn } from './stage.js';
 
 /* ───────────── Noise ───────────── */
 
@@ -282,19 +282,21 @@ export function createSky(renderer, noise) {
   // The nebula is rendered once into a texture; each sector recolours and shifts it.
   const detail = window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
   const nebula = new THREE.WebGLRenderTarget(detail, detail, { depthBuffer: false });
-  const bakeScene = new THREE.Scene();
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { uSeed: { value: 3.7 } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: BAKE_FRAGMENT,
-  }));
-  bakeScene.add(quad);
-  const previous = renderer.getRenderTarget();
-  renderer.setRenderTarget(nebula);
-  renderer.render(bakeScene, new THREE.Camera());
-  renderer.setRenderTarget(previous);
-  quad.geometry.dispose();
-  quad.material.dispose();
+  keepDrawn(renderer, () => {
+    const bakeScene = new THREE.Scene();
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: { uSeed: { value: 3.7 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: BAKE_FRAGMENT,
+    }));
+    bakeScene.add(quad);
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(nebula);
+    renderer.render(bakeScene, new THREE.Camera());
+    renderer.setRenderTarget(previous);
+    quad.geometry.dispose();
+    quad.material.dispose();
+  });
 
   const group = new THREE.Group();
   const fade = { value: 1 };

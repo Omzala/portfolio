@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Menu, X } from 'lucide-react';
@@ -25,9 +25,15 @@ export default function Header({ ready }) {
   const [active, setActive] = useState('home');
   const [scrolled, setScrolled] = useState(false);
   const [dawn, setDawn] = useState(false);
+  const [away, setAway] = useState(false);
+  const before = useRef(0);
   // The page ends in daylight, so the header trades its night colours for ink on white on the way down.
   useJourney(chapter => {
     setDawn(chapter > 4.62);
+    // On a phone held sideways it would hide a fifth of the page, so there it leaves on the way down and comes
+    // back as soon as you scroll up.
+    const y = window.scrollY, moved = y - before.current;
+    if (Math.abs(moved) > 6) { before.current = y; setAway(moved > 0 && y > 80); }
     setScrolled(window.scrollY > window.innerHeight * 0.5);
     // The section you are in is the last one whose top has passed the middle of the screen.
     setActive(sections.findLast(([, id]) => document.getElementById(id)?.getBoundingClientRect().top <= window.innerHeight * 0.45)?.[1] ?? 'home');
@@ -41,7 +47,7 @@ export default function Header({ ready }) {
     return () => { document.removeEventListener('keydown', close); document.documentElement.classList.remove('menu-open'); };
   }, [open]);
 
-  return <motion.header className={`site-header${scrolled ? ' scrolled' : ''}${dawn ? ' dawn' : ''}`} initial={{ y: -90, opacity: 0 }} animate={ready ? { y: 0, opacity: 1 } : {}} transition={{ duration: 1, ease, delay: 1.1 }}>
+  return <motion.header className={`site-header${scrolled ? ' scrolled' : ''}${dawn ? ' dawn' : ''}${away ? ' away' : ''}`} initial={{ y: -90, opacity: 0 }} animate={ready ? { y: 0, opacity: 1 } : {}} transition={{ duration: 1, ease, delay: 1.1 }}>
     <a className="logo" href="#home" aria-label="Om Zala, back to top"><Helmet size={34} /><span className="logo-text">Om Zala</span></a>
     <nav className="nav-desktop" aria-label="Main navigation">
       {sections.map(([label, id]) => <a key={id} href={`#${id}`} className={active === id ? 'active' : ''} aria-current={active === id ? 'true' : undefined}>
