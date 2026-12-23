@@ -139,7 +139,7 @@ test('projects can be picked by name, stepped through and filtered, by keyboard 
 
 test('on laptops the list of projects always ends above the buttons', async ({ page }) => {
   await page.goto(HOME);
-  for (const [width, height] of [[1280, 640], [1280, 720], [1366, 768], [1024, 768], [1536, 864], [1440, 900], [1920, 1080]]) {
+  for (const [width, height] of [[960, 600], [1280, 640], [1280, 720], [1366, 768], [1024, 768], [1536, 864], [1440, 900], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
     // The longest entries: two-line features first, then the one without a link.
     for (const index of [0, 4, 5]) {

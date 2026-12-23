@@ -610,8 +610,10 @@ kbd { display: inline-grid; place-items: center; min-width: 25px; height: 25px; 
   .project-facts { display: none; }
   .work-side { top: 78px; bottom: 14px; padding-bottom: 52px; gap: 4px; }
 }
+/* In a very short window there is only room for the open project; the arrows and the count do the rest. */
 @media (min-width: 900px) and (max-height: 670px) {
-  .project-about { display: none; }
+  .project:not(.on) { display: none; }
+  .project-body { gap: 9px; }
 }
 /* Phones and small tablets: the miniature takes the top of the stage and its story the bottom, with the way
    out to the project at one end of the last row and the way on to the next at the other. */

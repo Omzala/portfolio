@@ -25,7 +25,7 @@ export function createShowcase({ environment, shading, tones, shadows }) {
   // Crumbs of the crust drifting around whatever is on stage.
   const random = seeded(17), crumbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.05, 0), new THREE.MeshStandardMaterial({ color: 0xe4e3ee, roughness: 0.8, flatShading: true }), 16);
   const drift = Array.from({ length: 16 }, () => ({ a: random() * Math.PI * 2, r: 1.75 + random() * 0.8, y: -0.75 + random() * 1.3, s: 0.35 + random() * 0.9, v: 0.05 + random() * 0.08 }));
-  const place = new THREE.Matrix4(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), at = new THREE.Vector3(), axis = new THREE.Vector3(0.3, 1, 0.2).normalize();
+  const place = new THREE.Matrix4(), turn = new THREE.Quaternion(), crumbAt = new THREE.Vector3(), crumbSize = new THREE.Vector3(), at = new THREE.Vector3(), axis = new THREE.Vector3(0.3, 1, 0.2).normalize();
   crumbs.frustumCulled = false;
   scene.add(crumbs);
 
@@ -94,7 +94,7 @@ export function createShowcase({ environment, shading, tones, shadows }) {
     if (!live.work.drag && Math.abs(state.velocity) < 0.4) state.spin += (0 - state.spin) * (1 - Math.exp(-0.9 * dt));
     live.work.drag = 0;
 
-    const p = settle(progress);
+    const p = settle(progress), ease = dt ? 1 - Math.exp(-7 * dt) : 1;
     let shown = false;
     models.forEach((model, id) => { if (!ids.includes(id)) model.group.visible = false; });
     ids.forEach((id, i) => {
@@ -110,9 +110,9 @@ export function createShowcase({ environment, shading, tones, shadows }) {
       model.group.scale.setScalar(1 - away * 0.22);
       const active = Math.abs(o) < 0.5 ? feature : -1;
       model.focus.forEach((value, f) => {
-        model.focus[f] = value + ((active === f ? 1 : 0) - value) * (dt ? 1 - Math.exp(-7 * dt) : 1);
+        model.focus[f] = lerp(value, active === f ? 1 : 0, ease);
         const paint = model.materials[f + 1].paint;
-        paint.uFade.value = active >= 0 ? lerp(paint.uFade.value, active === f ? 0 : 1, dt ? 1 - Math.exp(-7 * dt) : 1) : lerp(paint.uFade.value, 0, dt ? 1 - Math.exp(-7 * dt) : 1);
+        paint.uFade.value = lerp(paint.uFade.value, active >= 0 && active !== f ? 1 : 0, ease);
         paint.uGlow.value.copy(model.glow).multiplyScalar(model.focus[f]);
       });
       model.parts.forEach(part => {
@@ -129,7 +129,7 @@ export function createShowcase({ environment, shading, tones, shadows }) {
         warm.position.set(at.x + 2, at.y - 4, at.z + 1);
         drift.forEach((crumb, k) => {
           const a = crumb.a + t * crumb.v + state.spin * 0.4;
-          place.compose(size.set(at.x + Math.cos(a) * crumb.r, at.y + crumb.y + Math.sin(t * 0.7 + k) * 0.06, at.z + Math.sin(a) * crumb.r * 0.8), turn.setFromAxisAngle(axis, t * 0.4 + k), new THREE.Vector3().setScalar(crumb.s * (1 - away)));
+          place.compose(crumbAt.set(at.x + Math.cos(a) * crumb.r, at.y + crumb.y + Math.sin(t * 0.7 + k) * 0.06, at.z + Math.sin(a) * crumb.r * 0.8), turn.setFromAxisAngle(axis, t * 0.4 + k), crumbSize.setScalar(crumb.s * (1 - away)));
           crumbs.setMatrixAt(k, place);
         });
         crumbs.instanceMatrix.needsUpdate = true;

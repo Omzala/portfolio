@@ -168,7 +168,7 @@ The suite covers:
 - chat follow-ups, retries, reset, safe text rendering, mobile layout and scroll handoff (with and without reduced motion);
 - Gemini request grounding, validation, secret handling, timeouts and throttling using mocked provider responses;
 - the toolbelt physics;
-- the project stage: scrolling, picking by name, filters, keyboard use, feature highlights, and its fit at seven laptop and three phone sizes;
+- the project stage: scrolling, picking by name, filters, keyboard use, feature highlights, and its fit at eight desktop and three phone sizes;
 - that every project has a miniature with matching baked shading;
 - a full arcade flight, from nameless launch to claiming a spot on the leaderboard;
 - SMTP contact validation, fixed recipients, reply addresses, provider errors and throttling;
