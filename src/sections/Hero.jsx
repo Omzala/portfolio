@@ -1,112 +1,55 @@
-import { lazy, useEffect, useRef, useState } from 'react';
-import { animate, motion, useInView, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform } from 'framer-motion';
-import { ArrowUpRight, Gamepad2, Hand } from 'lucide-react';
-import { Magnetic, Safe3D, ease } from '../components/ui.jsx';
+import { useEffect, useRef, useState } from 'react';
+import { motion, useScroll, useTransform } from 'framer-motion';
+import { ArrowDown, ArrowUpRight, Gamepad2 } from 'lucide-react';
+import { Magnetic, ease } from '../components/ui.jsx';
 import RaccoonArt from '../components/RaccoonArt.jsx';
 import { banditLines } from '../data.js';
 
-const Raccoon = lazy(() => import('../three/Raccoon.jsx'));
-const NAME = 'OM ZALA'.split('');
-
-export function CountUp({ to, suffix = '', className = '' }) {
-  const ref = useRef(null);
-  const inView = useInView(ref, { once: true, margin: '-10% 0px' });
-  const [value, setValue] = useState(0);
-  const reduce = useReducedMotion();
-  useEffect(() => {
-    if (!inView) return;
-    if (reduce) { setValue(to); return; }
-    const controls = animate(0, to, { duration: 1.6, ease, onUpdate: latest => setValue(Math.round(latest)) });
-    return () => controls.stop();
-  }, [inView, to, reduce]);
-  return <strong ref={ref} className={className}>{value}{suffix}</strong>;
-}
-
-// Letters rise into place on load, then drift apart as the hero scrolls away.
-function Letter({ letter, offset, spread }) {
-  const x = useTransform(spread, value => `${offset * value * 22}%`);
-  // Move the reveal mask with its letter so horizontal drift never clips the glyph.
-  return <motion.span className="hero-letter" style={{ x }} aria-hidden="true">
-    <span className="letter-mask">
-      <motion.span className="letter" variants={{ hidden: { y: '125%' }, shown: { y: '0%', transition: { duration: 1.1, ease } } }}>{letter === ' ' ? ' ' : letter}</motion.span>
-    </span>
-  </motion.span>;
-}
-
-function Chip({ children, tone, className, depth, mouse }) {
-  const x = useTransform(mouse.x, value => value * depth);
-  const y = useTransform(mouse.y, value => value * depth);
-  return <motion.span className={`float-chip ${className}`} style={{ x, y }} aria-hidden="true"><i className={`dot dot-${tone}`} />{children}</motion.span>;
-}
-
-export default function Hero({ ready }) {
-  const ref = useRef(null);
+// The name and Bandit live in the 3D world behind this section; the page only adds what they can't say.
+// Without WebGL the same scene is drawn flat, with the name as text.
+export default function Hero({ ready, world, flat, follow }) {
   const [pokes, setPokes] = useState(0);
-  const reduce = useReducedMotion();
-  const poke = () => setPokes(count => count + 1);
-  // Lenis already smooths the scroll; a spring on top of it would only trail behind the page.
-  const { scrollYProgress: p } = useScroll({ target: ref, offset: ['start start', 'end start'] });
-  const nameY = useTransform(p, [0, 1], ['0%', '-40%']);
-  const nameOpacity = useTransform(p, [0, 0.75], [1, 0]);
-  const raccoonY = useTransform(p, [0, 1], ['0%', '-55%']);
-  const raccoonScale = useTransform(p, [0, 1], [1, 0.62]);
-  const raccoonRotate = useTransform(p, [0, 1], [0, -18]);
-  const planetY = useTransform(p, [0, 1], ['0%', '38%']);
-  const planetScale = useTransform(p, [0, 1], [1, 1.35]);
-  const copyY = useTransform(p, [0, 1], ['0%', '-60%']);
-  const copyOpacity = useTransform(p, [0, 0.6], [1, 0]);
+  const button = useRef(null);
+  const bubble = useRef(null);
+  const poke = () => { setPokes(count => count + 1); world?.poke(); };
 
-  const mouse = { x: useSpring(useMotionValue(0), { stiffness: 60, damping: 18 }), y: useSpring(useMotionValue(0), { stiffness: 60, damping: 18 }) };
-  const onMove = event => {
-    if (reduce) return;
-    mouse.x.set(event.clientX / window.innerWidth - 0.5);
-    mouse.y.set(event.clientY / window.innerHeight - 0.5);
-  };
+  // The world reports where Bandit is on screen; a real button sits over Bandit, and the bubble beside the helmet.
+  useEffect(() => {
+    follow.current = (x, y, size, standing) => {
+      const show = standing ? 'on' : 'off';
+      if (button.current.dataset.show !== show) { button.current.dataset.show = show; bubble.current.dataset.show = show; button.current.tabIndex = standing ? 0 : -1; }
+      if (!standing) return;
+      button.current.style.width = `${(size * 0.72).toFixed(1)}px`;
+      button.current.style.height = `${size.toFixed(1)}px`;
+      button.current.style.transform = `translate3d(${(x - size * 0.36).toFixed(1)}px, ${(y - size * 0.35).toFixed(1)}px, 0)`;
+      // The bubble opens to the right, unless that would run off the screen.
+      const left = x + size * 0.3 + bubble.current.firstChild.offsetWidth > window.innerWidth - 12;
+      bubble.current.dataset.side = left ? 'left' : 'right';
+      bubble.current.style.transform = `translate3d(${(x + size * (left ? -0.3 : 0.3)).toFixed(1)}px, ${(y - size * 0.42).toFixed(1)}px, 0)`;
+    };
+    return () => { follow.current = null; };
+  }, [follow]);
 
-  const show = ready ? 'shown' : 'hidden';
-  return <section id="home" ref={ref} className="hero" onPointerMove={onMove}>
-    <motion.div className="hero-meta shell" initial={{ opacity: 0 }} animate={ready ? { opacity: 1 } : {}} transition={{ delay: 0.9, duration: 0.8 }}>
-      <span>[ 00 ] Portfolio — 2026</span>
-      <span className="status"><span className="pulse-dot" /> Open to full stack &amp; MERN roles</span>
-      <span className="coords">22.31° N — 73.18° E</span>
-    </motion.div>
+  // The words clear off as the climb begins, before the ground tilts up behind them.
+  const { scrollY } = useScroll();
+  const fade = useTransform(scrollY, value => 1 - Math.min(1, value / (window.innerHeight * 0.38)));
 
-    <motion.h1 className="hero-name" aria-label="Om Zala" style={{ y: nameY, opacity: nameOpacity }} initial="hidden" animate={show} transition={{ staggerChildren: 0.06, delayChildren: 0.15 }}>
-      {NAME.map((letter, i) => <Letter key={i} letter={letter} offset={i - (NAME.length - 1) / 2} spread={p} />)}
-    </motion.h1>
-
-    <motion.div className="planet-wrap" style={{ y: planetY, scale: planetScale }} aria-hidden="true">
-      <motion.div className="planet" initial={{ scale: 0.4, opacity: 0 }} animate={ready ? { scale: 1, opacity: 1 } : {}} transition={{ duration: 1.4, ease, delay: 0.2 }} />
-      <motion.div className="planet-ring" initial={{ scaleX: 0.2, opacity: 0 }} animate={ready ? { scaleX: 1, opacity: 1 } : {}} transition={{ duration: 1.4, ease, delay: 0.45 }} />
-    </motion.div>
-
-    <motion.div className="raccoon-stage" style={{ y: raccoonY, scale: raccoonScale, rotate: raccoonRotate }} data-cursor="Poke">
-      <motion.div className="raccoon-enter" initial={{ opacity: 0, y: 120 }} animate={ready ? { opacity: 1, y: 0 } : {}} transition={{ duration: 1.3, ease, delay: 0.35 }}>
-        <Safe3D fallback={<div className="raccoon is-fallback"><RaccoonArt /></div>}><Raccoon pokes={pokes} onPoke={poke} /></Safe3D>
-        <p className="bubble" aria-live="polite" key={pokes}>{banditLines[pokes % banditLines.length]}</p>
-        <Chip mouse={mouse} depth={-40} tone="cyan" className="chip-a">React</Chip>
-        <Chip mouse={mouse} depth={55} tone="orange" className="chip-b">Gemini AI</Chip>
-        <Chip mouse={mouse} depth={-28} tone="light" className="chip-c">Node.js</Chip>
-        <Chip mouse={mouse} depth={36} tone="cyan" className="chip-d">MongoDB</Chip>
-      </motion.div>
-    </motion.div>
-
-    <motion.div className="hero-bottom shell" style={{ y: copyY, opacity: copyOpacity }}>
-      <motion.div className="hero-intro" initial={{ opacity: 0, y: 30 }} animate={ready ? { opacity: 1, y: 0 } : {}} transition={{ duration: 1, ease, delay: 0.8 }}>
-        <p>Full stack developer from Vadodara, India. I build <em>delightful</em> MERN apps with a sprinkle of AI, and sweat the tiny details.</p>
-        <div className="hero-actions">
-          <Magnetic><a className="btn btn-light" href="#work" data-cursor="Go">See the work <ArrowUpRight size={18} /></a></Magnetic>
-          <Magnetic><a className="btn btn-ghost" href="#arcade"><Gamepad2 size={18} /> Play the arcade</a></Magnetic>
-          <button type="button" className="btn btn-ghost poke-btn" onClick={poke}><Hand size={17} /> Poke Bandit</button>
+  const rise = delay => ({ initial: { opacity: 0, y: 24 }, animate: ready ? { opacity: 1, y: 0 } : {}, transition: { duration: 1, ease, delay } });
+  return <section id="home" className={flat ? 'hero hero-flat' : 'hero'}>
+    <h1 className={flat ? 'hero-name' : 'sr-only'}>Om Zala</h1>
+    {flat && <div className="hero-moon" aria-hidden="true" />}
+    {flat && <RaccoonArt className="hero-raccoon" />}
+    <button type="button" className="bandit-button" ref={button} data-show={flat ? 'flat' : 'off'} aria-label="Poke Bandit, the raccoon astronaut" data-cursor="Poke" onClick={poke} />
+    <div className="bubble-spot" ref={bubble} data-show={flat ? 'flat' : 'off'}><p className="bubble" aria-live="polite" key={pokes}>{banditLines[pokes % banditLines.length]}</p></div>
+    <motion.div className="hero-foot shell" style={{ opacity: fade }}>
+      <motion.div className="hero-copy" {...rise(1.5)}>
+        <p>Full stack developer from Vadodara, India. I build delightful MERN apps with a sprinkle of AI, and sweat the tiny details.</p>
+        <div className="actions">
+          <Magnetic><a className="btn btn-ink" href="#work">See the work <ArrowUpRight size={18} aria-hidden="true" /></a></Magnetic>
+          <Magnetic><a className="btn btn-line" href="#arcade"><Gamepad2 size={18} aria-hidden="true" /> Play the arcade</a></Magnetic>
         </div>
       </motion.div>
-      <motion.div className="hero-stats" initial={{ opacity: 0, y: 30 }} animate={ready ? { opacity: 1, y: 0 } : {}} transition={{ duration: 1, ease, delay: 0.95 }}>
-        <div><CountUp to={10} suffix="+" /><span>projects shipped</span></div>
-        <div><CountUp to={1} suffix="+" /><span>year building products</span></div>
-        <div><strong className="accent">∞</strong><span>curiosity</span></div>
-      </motion.div>
+      <motion.a className="hero-cue" href="#about" {...rise(1.8)}>Scroll to lift off <ArrowDown size={18} aria-hidden="true" /></motion.a>
     </motion.div>
-
-    <a className="scroll-cue" href="#about" aria-label="Scroll to About"><span>Scroll</span><i /></a>
   </section>;
 }

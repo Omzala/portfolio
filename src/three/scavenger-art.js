@@ -81,9 +81,9 @@ const OCTAVES = 'vec4(0.5, 0.27, 0.15, 0.08)';
 // black, and the nebulae are kept soft so the asteroids and pickups always read clearly against them.
 export const PALETTES = {
   belt: {
-    deep: 0x0b0d1e, a: 0x4d3fa6, b: 0xd9824e, fog: 0x10122a, fogNear: 50, fogFar: 112,
-    key: 0xffe0c4, rim: 0x7aa8ff, hemi: 0xc9d2ff, ground: 0x2a2236, rock: 0x9b8f86, streak: 0xcfe9ff, scrap: 0x2bd6c8, offset: [0.0, 0.0],
-    body: { kind: 'giant', a: 0xd9a26e, b: 0x8a5233, c: 0xf2dfc0, atmo: 0xffa46a, ring: 0xcdb08c, position: [88, 38, -150], radius: 22, bands: 13, tilt: 0.42 },
+    deep: 0x0c1030, a: 0x4a4fb4, b: 0xdc8e7c, fog: 0x10122a, fogNear: 50, fogFar: 112,
+    key: 0xffe0c4, rim: 0x7aa8ff, hemi: 0xc9d2ff, ground: 0x2a2236, rock: 0x9b8f86, streak: 0xcfe9ff, scrap: 0x57b4ea, offset: [0.0, 0.0],
+    body: { kind: 'giant', a: 0xe6b49a, b: 0xa86a5c, c: 0xf6e6dc, atmo: 0xf2a78f, ring: 0xd8c0c0, position: [88, 38, -150], radius: 22, bands: 13, tilt: 0.42 },
   },
   nebula: {
     deep: 0x120b20, a: 0xb84a9c, b: 0x4aa6d6, fog: 0x1b1030, fogNear: 34, fogFar: 100,
@@ -92,12 +92,12 @@ export const PALETTES = {
   },
   wreck: {
     deep: 0x08121c, a: 0x2b6f88, b: 0x9ad6e8, fog: 0x0c1a26, fogNear: 46, fogFar: 110,
-    key: 0xe2f4ff, rim: 0x6fe0d8, hemi: 0xc4e6f5, ground: 0x1c2630, rock: 0x8c99a3, streak: 0xd8f6ff, scrap: 0x2bd6c8, offset: [-0.31, 0.27],
+    key: 0xe2f4ff, rim: 0x8fc6ea, hemi: 0xc4e6f5, ground: 0x1c2630, rock: 0x8c99a3, streak: 0xd8f6ff, scrap: 0x57b4ea, offset: [-0.31, 0.27],
     body: { kind: 'ice', a: 0xa9dcf2, b: 0x3e6f92, c: 0xf0fbff, atmo: 0x86e0f0, ring: 0xbfe2f0, position: [-86, 34, -150], radius: 19, bands: 6, tilt: -0.3 },
   },
   storm: {
     deep: 0x160b0a, a: 0xa8432a, b: 0xd99a4a, fog: 0x21110d, fogNear: 42, fogFar: 108,
-    key: 0xffc49a, rim: 0xff9a66, hemi: 0xf2cdb8, ground: 0x2e1d18, rock: 0x7f7068, streak: 0xffe4cc, scrap: 0x2bd6c8, offset: [0.24, -0.33],
+    key: 0xffc49a, rim: 0xff9a66, hemi: 0xf2cdb8, ground: 0x2e1d18, rock: 0x7f7068, streak: 0xffe4cc, scrap: 0x57b4ea, offset: [0.24, -0.33],
     body: { kind: 'sun', a: 0xff6a2a, b: 0xffc87a, c: 0xfff0d0, atmo: 0xff8a4a, ring: null, position: [62, 30, -150], radius: 17, bands: 0, tilt: 0 },
   },
 };
@@ -421,7 +421,7 @@ export function createSky(renderer, noise) {
 
 /* ───────────── The ship ───────────── */
 
-// Painted hull panels: seams, rivets, vents, an orange band and the registration. The second canvas is
+// Painted hull panels: seams, rivets, vents, a madder band and the registration. The second canvas is
 // the matching height map, so the seams catch the light.
 function hullTextures(maxAnisotropy) {
   const width = 1024, height = 512;
@@ -461,11 +461,11 @@ function hullTextures(maxAnisotropy) {
     }
     y += rowHeight;
   }
-  paint.fillStyle = 'rgba(255, 106, 43, 0.95)';
+  paint.fillStyle = 'rgba(200, 56, 43, 0.96)';
   paint.fillRect(0, height * 0.6, width, 26);
   paint.fillStyle = 'rgba(34, 32, 42, 0.9)';
   paint.fillRect(0, height * 0.6 + 31, width, 4);
-  paint.font = 'bold 30px "Geist Mono", ui-monospace, monospace';
+  paint.font = '600 34px "Hind Vadodara", system-ui, sans-serif';
   paint.fillStyle = 'rgba(38, 36, 46, 0.82)';
   paint.fillText('OZ-01', 150, height * 0.52);
   paint.fillText('OZ-01', 662, height * 0.52);
@@ -556,11 +556,11 @@ export function buildShip(renderer) {
   ship.add(model);
   const [panelMap, panelRelief] = hullTextures(renderer.capabilities.getMaxAnisotropy());
   const hull = new THREE.MeshStandardMaterial({ map: panelMap, bumpMap: panelRelief, bumpScale: 2.5, roughness: 0.44, metalness: 0.28, envMapIntensity: 0.9 });
-  const accent = new THREE.MeshStandardMaterial({ color: 0xff6a2b, roughness: 0.38, metalness: 0.22 });
+  const accent = new THREE.MeshStandardMaterial({ color: 0xc8382b, roughness: 0.38, metalness: 0.22 });
   const metal = new THREE.MeshStandardMaterial({ color: 0x45444f, roughness: 0.3, metalness: 0.92, side: THREE.DoubleSide });
   const dark = new THREE.MeshStandardMaterial({ color: 0x1c1b23, roughness: 0.55, metalness: 0.45, side: THREE.DoubleSide });
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x9ff8ef, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.32, clearcoat: 1, depthWrite: false, envMapIntensity: 1.4 });
-  const engineCore = basic(0xff8a3d, 1.15);
+  const engineCore = basic(0xffa27c, 1.12);
   const keep = new Set();
   const add = (mesh, x = 0, y = 0, z = 0, parent = model) => { mesh.position.set(x, y, z); parent.add(mesh); return mesh; };
 
@@ -661,7 +661,7 @@ export function buildShip(renderer) {
   const canopy = new THREE.Group();
   canopy.position.set(0, 0.24, -0.4);
   model.add(canopy);
-  const fur = new THREE.MeshStandardMaterial({ color: 0x9b97aa, roughness: 0.85 });
+  const fur = new THREE.MeshStandardMaterial({ color: 0x918da8, roughness: 0.85 });
   const furDark = new THREE.MeshStandardMaterial({ color: 0x5a566a, roughness: 0.8 });
   const maskMaterial = new THREE.MeshStandardMaterial({ color: 0x17161d, roughness: 0.6 });
   add(new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 16), fur), 0, 0.13, 0, canopy);
@@ -680,7 +680,7 @@ export function buildShip(renderer) {
 
   // A shield bubble the size of the hitbox, shown while the ship cannot be hurt.
   const shieldMaterial = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: color(0x5be7da) }, uStrength: { value: 0 }, uTime: { value: 0 } },
+    uniforms: { uColor: { value: color(0x9ad0e6) }, uStrength: { value: 0 }, uTime: { value: 0 } },
     vertexShader: worldVertex, fragmentShader: SHIELD_FRAGMENT,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
@@ -841,19 +841,19 @@ export function createKit(powers, noise, skyUniforms) {
   hole.absarc(0, 0, 0.13, 0, Math.PI * 2, true);
   nutShape.holes.push(hole);
   const nutGeometry = new THREE.ExtrudeGeometry(nutShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.03, bevelSegments: 2, curveSegments: 18 }).center();
-  const scrapMaterial = new THREE.MeshStandardMaterial({ color: 0xd8fffa, metalness: 0.85, roughness: 0.24, emissive: hdr(0x2bd6c8, 0.9) });
+  const scrapMaterial = new THREE.MeshStandardMaterial({ color: 0xe2f3ff, metalness: 0.85, roughness: 0.24, emissive: hdr(0x57b4ea, 0.9) });
   const scrapHalo = additiveSprite(textures.cyan, 0.32);
 
   // Energy core: a plasma ball inside two spinning rings.
   const coreMaterial = new THREE.ShaderMaterial({ uniforms: { uNoise: { value: noise }, uTime: { value: 0 } }, vertexShader: worldVertex, fragmentShader: CORE_FRAGMENT });
   const coreGeometry = new THREE.SphereGeometry(0.3, 32, 20);
   const coreRingGeometry = new THREE.TorusGeometry(0.56, 0.022, 8, 64);
-  const coreRingMaterial = basic(0xff8a3d, 1.2);
+  const coreRingMaterial = basic(0xf5876a, 1.2);
   const coreHalo = additiveSprite(textures.orange, 0.45);
 
   // Shield cell: a crystal with a bright heart.
   const crystalGeometry = new THREE.OctahedronGeometry(0.42, 0);
-  const crystalMaterial = new THREE.MeshPhysicalMaterial({ color: 0xe9fffd, roughness: 0.08, metalness: 0.1, clearcoat: 1, emissive: hdr(0x5be7da, 0.35), flatShading: true, transparent: true, opacity: 0.88 });
+  const crystalMaterial = new THREE.MeshPhysicalMaterial({ color: 0xeef6ff, roughness: 0.08, metalness: 0.1, clearcoat: 1, emissive: hdr(0x5be7da, 0.35), flatShading: true, transparent: true, opacity: 0.88 });
   const heartGeometry = new THREE.OctahedronGeometry(0.17, 0);
   const heartMaterial = basic(0x9ffcf3, 1.4);
   const cyanHalo = additiveSprite(textures.cyan, 0.38);

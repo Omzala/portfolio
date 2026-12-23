@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { FadeUp, Kicker, RevealText } from '../components/ui.jsx';
+import { FadeUp, RevealText, writeDigits } from '../components/ui.jsx';
 import { introDone, introSkipped } from '../lib/intro.js';
 
-// Bandit's mothership cruises through a wide band below the arcade: it glides across as the page
-// scrolls past, escorted by two shuttles, beaming scrap up through its tractor beam.
+// Bandit's mothership cruises through a wide band below the arcade: it glides across as the page scrolls
+// past, escorted by two shuttles, beaming scrap up through its tractor beam.
 export default function Mothership() {
   const stage = useRef(null);
   const speed = useRef(null);
@@ -19,7 +19,7 @@ export default function Mothership() {
       try {
         const { createMothership } = await import('../three/mothership.js');
         if (cancelled) return;
-        ship = createMothership(element, { speed: speed.current, scrap: scrap.current });
+        ship = createMothership(element, { onSpeed: text => writeDigits(speed.current, text), onScrap: text => writeDigits(scrap.current, text) });
         if (!ship) { setFailed(true); return; }
         await ship.ready;
       } catch { setFailed(true); }
@@ -39,15 +39,13 @@ export default function Mothership() {
     <div className="bay-stage" ref={stage} aria-hidden="true" />
     <div className="bay-inner shell">
       <div className="bay-copy">
-        <Kicker index="HQ">The mothership</Kicker>
-        <RevealText>Home base: the <em>Trash Panda</em></RevealText>
-        <FadeUp as="p" className="section-lede">Bandit's mothership. Every bit of scrap you grab in the arcade gets beamed up into its hangar.</FadeUp>
+        <RevealText>Home base, the Trash Panda</RevealText>
+        <FadeUp as="p" className="lede">Bandit’s mothership. Every bit of scrap you grab in the arcade gets beamed up into its hangar.</FadeUp>
       </div>
-      <FadeUp className="bay-telemetry">
-        <div><span>Velocity</span><strong ref={speed}>0.42c</strong></div>
-        <div><span>Scrap hauled</span><strong ref={scrap}>004 212</strong></div>
-        <div><span>Escorts</span><strong>2 shuttles</strong></div>
-        <div><span>Status</span><strong><i className="pulse-dot" /> {failed ? 'Out of range' : 'Cruising'}</strong></div>
+      <FadeUp as="dl" className="bay-telemetry">
+        <div><dt>Velocity</dt><dd ref={speed} /></div>
+        <div><dt>Scrap hauled</dt><dd ref={scrap} /></div>
+        <div><dt>Status</dt><dd>{failed ? 'Out of range' : 'Cruising'}</dd></div>
       </FadeUp>
     </div>
   </section>;

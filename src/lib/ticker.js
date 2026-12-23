@@ -103,7 +103,7 @@ function govern(gap) {
 
 /* ───────── Quiet moments ───────── */
 
-// While something needs the whole GPU (an open project, a flight), the starfield holds still.
+// While something needs the whole GPU (a flight in the arcade), the world behind the page holds still.
 const holds = new Set();
 export const ambientHeld = () => holds.size > 0;
 export function holdAmbient() {

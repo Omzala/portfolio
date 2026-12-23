@@ -27,11 +27,15 @@ export function scrollToId(id) {
   history.replaceState(null, '', `${location.pathname}${location.search}${id === 'home' ? '' : `#${id}`}`);
 }
 
-// Jumps straight to a page offset (used to bring a focused card into view).
+// Jumps straight to a page offset.
 export function scrollToY(y) {
   if (lenis) lenis.scrollTo(y, { immediate: true, force: true });
   else window.scrollTo({ top: y, behavior: 'instant' });
 }
 
-export const pauseScroll = () => lenis?.stop();
-export const resumeScroll = () => lenis?.start();
+// Travels to a page offset at an even, unhurried pace.
+export function glideToY(y) {
+  const distance = Math.abs(y - window.scrollY) / window.innerHeight;
+  if (lenis) lenis.scrollTo(y, { duration: Math.min(2.2, 0.8 + distance * 0.35), force: true });
+  else window.scrollTo({ top: y, behavior: reduced() ? 'instant' : 'smooth' });
+}
