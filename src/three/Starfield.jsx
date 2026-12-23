@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { compileScene, createStage, glowTexture, prefersReducedMotion, runWhileVisible } from './stage.js';
+import { compileScene, createStage, glowTexture, prefersReducedMotion } from './stage.js';
 import { introDone } from '../lib/intro.js';
+import { ambientHeld, runWhileVisible } from '../lib/ticker.js';
 
 const DEPTH = 420;
 
@@ -30,16 +31,15 @@ export default function Starfield() {
 
     const small = window.innerWidth < 760;
     const count = small ? 1400 : 3000;
-    const base = new Float32Array(count * 3);
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const palette = [new THREE.Color(0xffffff), new THREE.Color(0xffffff), new THREE.Color(0xffffff), new THREE.Color(0x5be7da), new THREE.Color(0xff8a4c), new THREE.Color(0xb3a6ff)];
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
       const radius = 3 + Math.pow(Math.random(), 0.7) * 60;
-      base[i * 3] = Math.cos(angle) * radius;
-      base[i * 3 + 1] = Math.sin(angle) * radius;
-      base[i * 3 + 2] = Math.random() * DEPTH;
+      positions[i * 3] = Math.cos(angle) * radius;
+      positions[i * 3 + 1] = Math.sin(angle) * radius;
+      positions[i * 3 + 2] = Math.random() * DEPTH;
       const color = palette[(Math.random() * palette.length) | 0];
       const dim = 0.45 + Math.random() * 0.55;
       colors.set([color.r * dim, color.g * dim, color.b * dim], i * 3);
@@ -48,7 +48,15 @@ export default function Starfield() {
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const starMaterial = new THREE.PointsMaterial({ size: 0.55, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
-    scene.add(new THREE.Points(geometry, starMaterial));
+    // The stars stream past in the vertex shader: one number per frame moves all of them.
+    const travel = { value: 0 };
+    starMaterial.onBeforeCompile = shader => {
+      shader.uniforms.travel = travel;
+      shader.vertexShader = `uniform float travel;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `vec3 transformed = vec3(position.xy, mod(position.z + travel, ${DEPTH}.0) - ${DEPTH - 11}.0);`);
+    };
+    const stars = new THREE.Points(geometry, starMaterial);
+    stars.frustumCulled = false;
+    scene.add(stars);
 
     const nebulae = [
       { color: 'rgba(255,106,43,0.55)', x: 34, y: -6, z: -120, s: 120 },
@@ -82,26 +90,24 @@ export default function Starfield() {
 
     let lastScroll = window.scrollY;
     let warp = 0;
-    const place = (elapsed, motion) => {
+    let drift = 0;
+    const place = dt => {
       const scroll = window.scrollY;
-      const velocity = scroll - lastScroll;
-      lastScroll = scroll;
-      warp += (Math.min(Math.abs(velocity), 90) / 90 - warp) * 0.08;
-      const travel = scroll * 0.09 + (motion ? elapsed * 1.6 : 0);
-      for (let i = 0; i < count; i++) {
-        positions[i * 3] = base[i * 3];
-        positions[i * 3 + 1] = base[i * 3 + 1];
-        positions[i * 3 + 2] = ((base[i * 3 + 2] + travel) % DEPTH) - DEPTH + 11;
+      if (dt) {
+        const velocity = Math.abs(scroll - lastScroll) / (dt * 60);
+        warp += (Math.min(velocity, 90) / 90 - warp) * (1 - Math.pow(0.92, dt * 60));
       }
-      geometry.attributes.position.needsUpdate = true;
+      lastScroll = scroll;
+      drift += dt * 1.6;
+      travel.value = (scroll * 0.09 + drift) % DEPTH;
       starMaterial.size = 0.55 + warp * 1.4;
       camera.fov = 60 + warp * 14;
       camera.updateProjectionMatrix();
       const lift = scroll * 0.012;
-      planets.forEach(({ mesh, y }) => { mesh.position.y = y + lift; if (motion) mesh.rotation.y += 0.0015; });
+      planets.forEach(({ mesh, y }) => { mesh.position.y = y + lift; mesh.rotation.y += dt * 0.09; });
       nebulae.forEach(sprite => { sprite.position.y = sprite.userData.baseY + scroll * 0.03; });
     };
-    const renderStatic = () => { place(0, false); renderer.render(scene, camera); };
+    const renderStatic = () => { place(0); renderer.render(scene, camera); };
 
     resize();
     window.addEventListener('resize', resize);
@@ -117,11 +123,30 @@ export default function Starfield() {
         window.addEventListener('scroll', renderStatic, { passive: true });
       } else {
         window.addEventListener('pointermove', onPointer, { passive: true });
-        stop = runWhileVisible(element, (dt, elapsed) => {
-          camera.position.x += (pointer.x * 3 - camera.position.x) * 0.03;
-          camera.position.y += (-pointer.y * 2 - camera.position.y) * 0.03;
+        let banked = 0;
+        // Resizing a canvas empties it, so a new size always gets a new frame.
+        const canvas = renderer.domElement;
+        let drawnSize = '';
+        stop = runWhileVisible(element, dt => {
+          banked += dt;
+          const canvasSize = `${canvas.width}x${canvas.height}`;
+          const resized = canvasSize !== drawnSize;
+          const scrolling = window.scrollY !== lastScroll;
+          if (!resized && !scrolling) {
+            // Nothing but a slow drift is left to show, so half the frames look the same as all of them.
+            const driftX = pointer.x * 3 - camera.position.x;
+            const driftY = -pointer.y * 2 - camera.position.y;
+            const calm = warp < 0.01 && Math.abs(driftX) + Math.abs(driftY) < 0.15;
+            if (ambientHeld() || (calm && banked < 0.031)) return;
+          }
+          const step = Math.min(banked, 0.05);
+          banked = 0;
+          drawnSize = canvasSize;
+          const ease = 1 - Math.pow(0.97, step * 60);
+          camera.position.x += (pointer.x * 3 - camera.position.x) * ease;
+          camera.position.y += (-pointer.y * 2 - camera.position.y) * ease;
           camera.lookAt(0, 0, -40);
-          place(elapsed, true);
+          place(step);
           renderer.render(scene, camera);
         }, { alwaysOn: true });
       }

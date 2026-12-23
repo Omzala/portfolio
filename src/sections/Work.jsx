@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, LayoutGroup, motion, useScroll, useSpring, useTransform } from 'framer-motion';
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Check, GraduationCap, ListChecks, Lock, MapPin, Plane, Rocket, TrendingUp, Wallet, X } from 'lucide-react';
+import { AnimatePresence, LayoutGroup, motion, useScroll, useTransform } from 'framer-motion';
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Check, GraduationCap, ListChecks, Lock, MapPin, Plane, Rocket, Sofa, TrendingUp, Wallet, X } from 'lucide-react';
 import { FadeUp, Github, Kicker, Magnetic, RevealText, ease, useTilt } from '../components/ui.jsx';
 import { filters, github, projects } from '../data.js';
 import { pauseScroll, resumeScroll, scrollToY } from '../lib/scroll.js';
+import { holdAmbient } from '../lib/ticker.js';
 
-const icons = { map: MapPin, book: BookOpen, plane: Plane, rocket: Rocket, tasks: ListChecks, trend: TrendingUp, cap: GraduationCap, wallet: Wallet, calendar: CalendarDays };
+const icons = { sofa: Sofa, map: MapPin, book: BookOpen, plane: Plane, rocket: Rocket, tasks: ListChecks, trend: TrendingUp, cap: GraduationCap, wallet: Wallet, calendar: CalendarDays };
 const number = project => String(projects.indexOf(project) + 1).padStart(2, '0');
 const host = url => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 // Set on pointer-down so the focus that follows a click is not treated as keyboard focus.
@@ -23,18 +24,40 @@ function useMedia(query) {
   return matches;
 }
 
+// A drawn studio homepage for the interior design project: a lit living room above its finish swatches.
+function InteriorPage({ name }) {
+  return <div className="mock-studio">
+    <div className="mock-studio-nav"><b>{name}</b><i /><i /><i /></div>
+    <svg viewBox="0 0 400 190" preserveAspectRatio="xMaxYMax slice">
+      <rect width="400" height="190" fill="#2a231d" />
+      <rect y="150" width="400" height="40" fill="#1b1612" />
+      <path d="M40 150V72a34 34 0 0 1 68 0v78z" fill="#f3dfc0" opacity=".9" />
+      <path d="M74 38v112M40 98h68" stroke="#2a231d" strokeWidth="3" />
+      <path d="M40 150h68l46 40H66z" fill="#f3dfc0" opacity=".12" />
+      <path d="M262 0v40" stroke="#8d7a63" strokeWidth="2" />
+      <path d="M240 58a22 20 0 0 1 44 0z" fill="var(--tone)" />
+      <path d="M240 58h44l42 92H198z" fill="var(--tone)" opacity=".1" />
+      <g fill="none" stroke="var(--tone)" strokeWidth="2"><rect x="152" y="50" width="34" height="44" rx="2" /><path d="M158 86l9-16 7 9 6-7" /></g>
+      <ellipse cx="258" cy="168" rx="104" ry="9" fill="#3a3027" />
+      <g><rect x="188" y="106" width="140" height="38" rx="13" fill="#b98f68" /><rect x="176" y="120" width="26" height="38" rx="11" fill="#a67d58" /><rect x="314" y="120" width="26" height="38" rx="11" fill="#a67d58" /><rect x="198" y="130" width="120" height="24" rx="8" fill="#cda47b" /><path d="M258 131v22" stroke="#a67d58" strokeWidth="2" /><rect x="206" y="112" width="26" height="22" rx="5" fill="#f3e6d2" transform="rotate(-8 219 123)" /><path d="M192 157v9M324 157v9" stroke="#5a4632" strokeWidth="4" strokeLinecap="round" /></g>
+      <g><path d="M364 142c-2-30-18-38-22-54 14 6 22 18 24 32 0-22 8-36 18-42 2 20-10 36-14 64z" fill="#6d8a63" /><path d="M354 140h28l-4 24h-20z" fill="#e7d6bd" /></g>
+    </svg>
+    <div className="mock-swatches"><i style={{ background: '#e9c79b' }} /><i style={{ background: '#b98f68' }} /><i style={{ background: '#6d8a63' }} /><i style={{ background: '#f3e6d2' }} /></div>
+  </div>;
+}
+
 function BrowserMock({ project }) {
   const Icon = icons[project.icon];
   return <div className="mock" aria-hidden="true">
     <div className="mock-bar"><i /><i /><i /><span>{project.url ? host(project.url) : 'private deployment'}</span>{project.url && !project.url.includes('github.com') && <em className="mock-live">Live</em>}</div>
-    <div className="mock-body">
+    {project.mock === 'interior' ? <InteriorPage name={project.name} /> : <div className="mock-body">
       <div className="mock-side"><b /><i /><i /><i /><i /></div>
       <div className="mock-main">
         <div className="mock-tiles"><span className="mock-tile hot"><Icon size={26} strokeWidth={1.6} /></span><span className="mock-tile" /><span className="mock-tile" /></div>
         <div className="mock-chart"><svg viewBox="0 0 300 110" preserveAspectRatio="none"><path d="M0 92 C34 84 50 50 84 58 C118 66 134 28 168 36 C202 44 218 14 252 20 C276 25 292 10 300 6" /></svg></div>
         <div className="mock-rows"><i /><i /></div>
       </div>
-    </div>
+    </div>}
   </div>;
 }
 
@@ -136,6 +159,7 @@ function ProjectModal({ project, list, onClose, onStep }) {
     const previous = document.activeElement;
     close.current?.focus({ preventScroll: true });
     pauseScroll();
+    const release = holdAmbient();
     document.documentElement.classList.add('modal-open');
     const onKey = event => {
       if (event.key === 'Escape') onClose();
@@ -146,6 +170,7 @@ function ProjectModal({ project, list, onClose, onStep }) {
     return () => {
       document.removeEventListener('keydown', onKey);
       document.documentElement.classList.remove('modal-open');
+      release();
       resumeScroll();
       previous?.focus?.({ preventScroll: true });
     };
@@ -212,9 +237,8 @@ export default function Work() {
   }, [wide, filter]);
 
   const { scrollYProgress } = useScroll({ target: wrap, offset: ['start start', 'end end'] });
-  const smooth = useSpring(scrollYProgress, { stiffness: 160, damping: 32, mass: 0.35 });
-  const x = useTransform(smooth, value => -value * distance);
-  const bar = useTransform(smooth, [0, 1], [0, 1]);
+  // Read straight from the (already smoothed) scroll, so the files stay under your hand instead of catching up.
+  const x = useTransform(scrollYProgress, value => -value * distance);
 
   // Keyboard focus on an off-screen card scrolls the page until the track brings it into view.
   // Pointer presses also focus the card, but must not move the page between mouse-down and click.
@@ -270,7 +294,7 @@ export default function Work() {
               <span>More experiments on GitHub <ArrowUpRight size={16} /></span>
             </a>
           </motion.div>
-          {wide && <div className="work-progress" aria-hidden="true"><motion.i style={{ scaleX: bar }} /></div>}
+          {wide && <div className="work-progress" aria-hidden="true"><motion.i style={{ scaleX: scrollYProgress }} /></div>}
         </div>
       </div>
       <AnimatePresence>

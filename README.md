@@ -34,6 +34,13 @@ On Vercel, pick Vite, use `npm run build`, and set the output directory to `dist
 
 Across the page: Lenis smooth scrolling, a custom cursor with contextual labels, magnetic buttons, word-by-word heading reveals and a scroll progress bar.
 
+## Keeping it smooth
+
+- **One frame loop** (`src/lib/ticker.js`) drives every 3D scene, and a scene only draws while it is on screen. The starfield rests while a project is open or a flight is on, and draws at half rate when nothing is moving.
+- **Render scale adapts.** If frames keep averaging under 48 fps, the starfield, Bandit and the mothership step down in resolution. A step that doesn't help is undone. Browsers without hardware acceleration start at the lightest setting. The arcade paces itself separately.
+- **Scrolling is smoothed once**, by Lenis. Scroll-linked motion should read `scrollYProgress` directly: a spring on top makes it trail behind the page.
+- **Avoid `backdrop-filter` and `mix-blend-mode`** on anything above the starfield. It moves constantly, so the browser would redo the effect on every frame. Use a near-solid background, and animate only `transform` and `opacity`.
+
 ## Contact email and WhatsApp
 
 The contact form posts to `POST /api/contact`. Nodemailer sends the visitor's name, email and message to **omzala635@gmail.com**. The authenticated SMTP account is the sender; the visitor's address is `Reply-To`, so replying to a notification reaches the visitor. The recipient cannot be changed by a submitted request. The WhatsApp button opens `https://wa.me/916351394635`.

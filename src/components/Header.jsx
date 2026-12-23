@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion';
+import { AnimatePresence, motion, useScroll } from 'framer-motion';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { Magnetic, ease } from './ui.jsx';
 import { email, github, linkedin } from '../data.js';
@@ -25,7 +25,6 @@ export default function Header({ ready }) {
   const [scrolled, setScrolled] = useState(false);
   const time = useIST();
   const { scrollYProgress } = useScroll();
-  const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 24, mass: 0.3 });
 
   useEffect(() => {
     const observer = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) setActive(entry.target.id); }), { rootMargin: '-45% 0px -50% 0px' });
@@ -44,7 +43,7 @@ export default function Header({ ready }) {
   }, [open]);
 
   return <motion.header className={scrolled ? 'site-header scrolled' : 'site-header'} initial={{ y: -90, opacity: 0 }} animate={ready ? { y: 0, opacity: 1 } : {}} transition={{ duration: 0.9, ease, delay: 0.5 }}>
-    <motion.div className="scroll-progress" style={{ scaleX: progress }} aria-hidden="true" />
+    <motion.div className="scroll-progress" style={{ scaleX: scrollYProgress }} aria-hidden="true" />
     <a className="logo" href="#home" aria-label="Om Zala, back to top"><span className="logo-mark">oz</span><span className="logo-text">om zala</span></a>
     <nav className="nav-desktop" aria-label="Main navigation">
       {sections.map(([label, id]) => <a key={id} href={`#${id}`} className={active === id ? 'active' : ''} aria-current={active === id ? 'true' : undefined}>

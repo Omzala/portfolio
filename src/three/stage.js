@@ -1,18 +1,30 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { dropToLightestScale, onRenderScale, renderScale } from '../lib/ticker.js';
 
 export const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// True when WebGL is being drawn by the CPU, which happens when hardware acceleration is off or blocked.
+function drawnInSoftware(renderer) {
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return /swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+}
+
 // Creates a transparent renderer lit for deep space: a dim fill, a warm key and a cyan rim.
 // Returns null when WebGL is unavailable so callers can show their fallback.
-export function createStage(host, { maxPixelRatio = 1.75, antialias = true, reflections = false, lights = true } = {}) {
+// `adaptive` stages follow the page's render scale (see ticker.js); the arcade looks after its own.
+export function createStage(host, { maxPixelRatio = 1.75, antialias = true, reflections = false, lights = true, adaptive = true } = {}) {
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias, alpha: true, powerPreference: 'high-performance' });
   } catch {
     return null;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
+  const applyScale = () => renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio) * (adaptive ? renderScale() : 1));
+  if (adaptive && drawnInSoftware(renderer)) dropToLightestScale();
+  applyScale();
+  const unfollow = adaptive ? onRenderScale(applyScale) : () => {};
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
@@ -43,6 +55,7 @@ export function createStage(host, { maxPixelRatio = 1.75, antialias = true, refl
   }
 
   const dispose = () => {
+    unfollow();
     scene.traverse(object => {
       object.geometry?.dispose();
       const materials = Array.isArray(object.material) ? object.material : [object.material];
@@ -74,36 +87,6 @@ export function compileScene(renderer, scene, camera) {
     };
     check();
   });
-}
-
-// Runs `frame(dt, elapsed)` only while `target` is on screen and the tab is visible.
-export function runWhileVisible(target, frame, { alwaysOn = false } = {}) {
-  let raf = 0;
-  let visible = alwaysOn;
-  let last = performance.now();
-  let elapsed = 0;
-  const tick = now => {
-    const dt = Math.min((now - last) / 1000, 0.05);
-    last = now;
-    elapsed += dt;
-    frame(dt, elapsed);
-    raf = requestAnimationFrame(tick);
-  };
-  const sync = () => {
-    const shouldRun = visible && !document.hidden;
-    if (shouldRun && !raf) { last = performance.now(); raf = requestAnimationFrame(tick); }
-    if (!shouldRun && raf) { cancelAnimationFrame(raf); raf = 0; }
-  };
-  const observer = alwaysOn ? null : new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }, { rootMargin: '120px' });
-  observer?.observe(target);
-  document.addEventListener('visibilitychange', sync);
-  sync();
-  return () => {
-    cancelAnimationFrame(raf);
-    raf = 0;
-    observer?.disconnect();
-    document.removeEventListener('visibilitychange', sync);
-  };
 }
 
 // A soft round sprite texture, used for stars, glows and sparks.

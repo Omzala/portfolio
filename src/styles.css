@@ -76,7 +76,8 @@ em { font-style: normal; }
 .starfield { position: fixed; inset: 0; z-index: -2; pointer-events: none; }
 .starfield canvas { width: 100% !important; height: 100% !important; }
 .grain {
-  position: fixed; inset: 0; z-index: 90; pointer-events: none; opacity: 0.06; mix-blend-mode: overlay;
+  /* Plain alpha: a blend mode here would make the browser recomposite the whole page every frame. */
+  position: fixed; inset: 0; z-index: 90; pointer-events: none; opacity: 0.03;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -117,7 +118,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .btn-light { background: var(--text); color: var(--bg); }
 .btn-accent { background: var(--orange); color: var(--orange-ink); }
 .btn-accent::after { background: var(--text); }
-.btn-ghost { background: rgba(255, 255, 255, 0.03); border-color: var(--line-3); color: var(--text); backdrop-filter: blur(8px); }
+.btn-ghost { background: rgba(18, 18, 27, 0.72); border-color: var(--line-3); color: var(--text); }
 .btn-dark { background: var(--orange-ink); color: var(--text); }
 .btn-dark::after { background: var(--text); }
 .btn-dark:hover { color: var(--orange-ink); }
@@ -131,13 +132,13 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .icon-btn.solid:hover { background: var(--orange); border-color: var(--orange); color: var(--orange-ink); }
 
 /* ───────────────────────── Header ───────────────────────── */
-.site-header { position: fixed; top: 16px; left: var(--gutter); right: var(--gutter); z-index: 100; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; padding: 0 10px 0 12px; border-radius: 999px; border: 1px solid transparent; transition: background 0.4s, border-color 0.4s, backdrop-filter 0.4s; max-width: 1440px; margin-inline: auto; }
-.site-header.scrolled { background: rgba(10, 10, 16, 0.62); border-color: var(--line); backdrop-filter: blur(16px) saturate(1.3); }
+.site-header { position: fixed; top: 16px; left: var(--gutter); right: var(--gutter); z-index: 100; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; padding: 0 10px 0 12px; border-radius: 999px; border: 1px solid transparent; transition: background 0.4s, border-color 0.4s; max-width: 1440px; margin-inline: auto; }
+.site-header.scrolled { background: rgba(12, 12, 19, 0.92); border-color: var(--line); }
 .scroll-progress { position: fixed; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, var(--orange), var(--cyan)); transform-origin: left; z-index: 101; }
 .logo { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-weight: 700; font-size: 17px; letter-spacing: -0.03em; }
 .logo-mark { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: var(--orange); color: var(--orange-ink); font-size: 14px; transition: transform 0.5s var(--ease); }
 .logo:hover .logo-mark { transform: rotate(-12deg) scale(1.06); }
-.nav-desktop { display: flex; gap: 2px; padding: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line-2); backdrop-filter: blur(12px); }
+.nav-desktop { display: flex; gap: 2px; padding: 5px; border-radius: 999px; background: rgba(24, 23, 33, 0.72); border: 1px solid var(--line-2); }
 .nav-desktop a { position: relative; padding: 9px 18px; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--soft); transition: color 0.3s; }
 .nav-desktop a:hover { color: var(--text); }
 .nav-desktop a.active { color: var(--bg); }
@@ -155,6 +156,8 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .mobile-menu-foot a { color: var(--text); }
 
 /* ───────────────────────── Shared bits ───────────────────────── */
+/* Surfaces are near-solid instead of using backdrop-filter: the starfield moves behind all of them, so
+   every blurred panel would have to be blurred again on every frame. */
 .kicker { display: inline-block; font-family: var(--mono); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--cyan); margin-bottom: 18px; }
 .reveal-text { font-family: var(--display); font-weight: 700; font-size: clamp(44px, 6.2vw, 92px); line-height: 1; letter-spacing: -0.055em; }
 .reveal-text em { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 1.18em; letter-spacing: -0.02em; color: var(--orange); }
@@ -162,15 +165,18 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .word { display: inline-block; will-change: transform; }
 .section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 32px 48px; flex-wrap: wrap; margin-bottom: 48px; }
 .section-lede { max-width: 440px; font-size: 17px; line-height: 1.6; color: var(--muted); }
-.card { position: relative; height: 100%; border-radius: var(--radius); background: rgba(14, 14, 22, 0.82); border: 1px solid var(--line); backdrop-filter: blur(10px); overflow: hidden; }
+.card { position: relative; height: 100%; border-radius: var(--radius); background: rgba(14, 14, 22, 0.9); border: 1px solid var(--line); overflow: hidden; }
 .card-label { font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip { padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 13px; color: var(--soft); white-space: nowrap; }
 .chip-tone { border-color: transparent; background: color-mix(in srgb, var(--tone) 16%, transparent); color: var(--tone); font-weight: 500; }
 .tags { display: flex; gap: 8px; flex-wrap: wrap; }
 .tags span { padding: 6px 12px; border-radius: 8px; background: var(--surface-2); font-family: var(--mono); font-size: 12px; color: var(--soft); }
-.pulse-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 0 0 rgba(91, 231, 218, 0.6); animation: pulse 1.8s ease-out infinite; }
-@keyframes pulse { to { box-shadow: 0 0 0 10px rgba(91, 231, 218, 0); } }
+.pulse-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); }
+/* The ripple only scales and fades, so it never repaints. */
+.pulse-dot { position: relative; flex-shrink: 0; }
+.pulse-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: inherit; opacity: 0; animation: pulse 1.8s ease-out infinite; }
+@keyframes pulse { from { opacity: 0.6; transform: scale(1); } to { opacity: 0; transform: scale(3.5); } }
 .field { display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--soft); }
 .field small { color: var(--muted); }
 .field input, .field textarea, .field-input {
@@ -196,11 +202,11 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .letter-mask { display: inline-block; overflow: hidden; padding: 0.08em 0.06em; margin: -0.08em -0.06em; }
 .letter { display: inline-block; will-change: transform; }
 /* The vh cap keeps the whole planet above the fold on short laptop screens. */
-.planet-wrap { position: absolute; left: 0; right: 0; top: 34vh; margin-inline: auto; width: min(40vw, 560px, calc(66vh - 30px)); aspect-ratio: 1; z-index: 0; pointer-events: none; }
+.planet-wrap { position: absolute; left: 0; right: 0; top: 34vh; margin-inline: auto; width: min(40vw, 560px, calc(66vh - 30px)); aspect-ratio: 1; z-index: 0; pointer-events: none; will-change: transform; }
 .planet { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #ff9a5c 0%, #ff6a2b 26%, #b8390a 60%, #3a1204 100%); box-shadow: 0 0 140px rgba(255, 106, 43, 0.35), inset -30px -40px 80px rgba(0, 0, 0, 0.45); }
-.planet::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: repeating-linear-gradient(-18deg, transparent 0 22px, rgba(0, 0, 0, 0.08) 22px 30px); mix-blend-mode: multiply; }
+.planet::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: repeating-linear-gradient(-18deg, transparent 0 22px, rgba(0, 0, 0, 0.08) 22px 30px); }
 .planet-ring { position: absolute; left: -32%; right: -32%; top: 43%; height: 26%; border-radius: 50%; border: 2px solid rgba(243, 240, 232, 0.28); transform: rotate(-10deg); }
-.raccoon-stage { position: absolute; left: 0; right: 0; top: 19vh; margin-inline: auto; width: min(52vw, 700px); height: min(74vh, 720px); z-index: 2; }
+.raccoon-stage { position: absolute; left: 0; right: 0; top: 19vh; margin-inline: auto; width: min(52vw, 700px); height: min(74vh, 720px); z-index: 2; will-change: transform; }
 .raccoon-enter, .raccoon { position: absolute; inset: 0; }
 .raccoon canvas { width: 100% !important; height: 100% !important; cursor: pointer; }
 .raccoon.is-fallback { display: grid; place-items: center; }
@@ -208,7 +214,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .raccoon-fallback { all: unset; display: contents; }
 .bubble { position: absolute; right: -6%; top: 27%; max-width: 250px; padding: 14px 18px; border-radius: 18px 18px 18px 4px; background: var(--text); color: var(--bg); font-size: 15px; line-height: 1.4; font-weight: 500; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4); animation: bubble-in 0.6s var(--ease) both; pointer-events: none; }
 @keyframes bubble-in { from { opacity: 0; transform: translateY(10px) scale(0.9); } }
-.float-chip { position: absolute; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line-2); backdrop-filter: blur(10px); font-family: var(--mono); font-size: 13px; pointer-events: none; }
+.float-chip { position: absolute; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; background: rgba(22, 21, 31, 0.8); border: 1px solid var(--line-2); font-family: var(--mono); font-size: 13px; pointer-events: none; will-change: transform; }
 .dot { width: 8px; height: 8px; border-radius: 50%; }
 .dot-cyan { background: var(--cyan); } .dot-orange { background: var(--orange); } .dot-light { background: var(--text); }
 .chip-a { left: -6%; top: 40%; rotate: -8deg; }
@@ -230,7 +236,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .scroll-cue { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); z-index: 3; }
 .scroll-cue i { position: relative; width: 1px; height: 38px; background: var(--line-2); overflow: hidden; }
 .scroll-cue i::after { content: ''; position: absolute; left: 0; top: -40%; width: 100%; height: 40%; background: var(--orange); animation: drip 1.8s var(--ease) infinite; }
-@keyframes drip { to { top: 100%; } }
+@keyframes drip { to { transform: translateY(350%); } }
 
 /* ───────────────────────── Marquee ───────────────────────── */
 /* Isolated so the strips' own z-index stays inside and the hero planet can pass over them. */
@@ -351,7 +357,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .pcard-mock { position: relative; flex: 1; min-height: 0; perspective: 1200px; }
 .pcard-mock .mock { position: absolute; inset: 4px 8px; margin: auto; width: auto; height: auto; max-width: 460px; aspect-ratio: auto; transform: rotateX(calc(8deg + var(--rx, 0deg))) rotateY(calc(-14deg + var(--ry, 0deg))) rotateZ(1deg); transition: transform 0.6s var(--ease); }
 .pcard:hover .pcard-mock .mock { transform: rotateX(calc(2deg + var(--rx, 0deg))) rotateY(calc(-4deg + var(--ry, 0deg))) scale(1.03); }
-.pcard-bottom { display: flex; flex-direction: column; gap: 6px; }
+.pcard-bottom { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; }
 .pcard h3 { font-family: var(--display); font-weight: 700; font-size: clamp(28px, 2.6vw, 40px); letter-spacing: -0.05em; line-height: 1.05; }
 .pcard-type { font-family: var(--serif); font-style: italic; font-size: 22px; color: var(--tone); }
 .pcard-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
@@ -375,6 +381,13 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .mock-chart path { fill: none; stroke: var(--tone); stroke-width: 3; stroke-linecap: round; }
 .mock-rows { display: flex; flex-direction: column; gap: 6px; }
 .mock-rows i { height: 16px; border-radius: 6px; background: var(--surface-3); }
+.mock-studio { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; background: #17130f; }
+.mock-studio-nav { display: flex; align-items: center; gap: 12px; }
+.mock-studio-nav b { flex: 1; font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 17px; line-height: 1; color: var(--tone); white-space: nowrap; }
+.mock-studio-nav i { width: 26px; height: 5px; border-radius: 3px; background: #4a3f33; }
+.mock-studio svg { flex: 1; min-height: 0; width: 100%; border-radius: 10px; }
+.mock-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.mock-swatches i { height: 14px; border-radius: 5px; }
 .work-outro { flex-shrink: 0; width: clamp(280px, 24vw, 360px); display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; padding: 30px; border-radius: 32px; border: 1px dashed var(--line-3); transition: background 0.4s, border-color 0.4s; }
 .work-outro strong { font-family: var(--display); font-size: 30px; line-height: 1.05; letter-spacing: -0.04em; }
 .work-outro span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
@@ -393,7 +406,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 /* A short hold once the last file lands, before the whole pile scrolls away together. */
 .stack-end { height: 10vh; height: 10svh; }
 
-.modal-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 20px; background: rgba(4, 4, 8, 0.72); backdrop-filter: blur(12px); }
+.modal-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 20px; background: rgba(4, 4, 8, 0.86); }
 .modal { --tone: var(--cyan); position: relative; width: min(1120px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; padding: clamp(22px, 3vw, 40px); border-radius: 32px; background: var(--surface); border: 1px solid var(--line-2); box-shadow: 0 60px 120px rgba(0, 0, 0, 0.6); isolation: isolate; }
 .modal-glow { position: absolute; right: -15%; top: -30%; width: 70%; aspect-ratio: 1; border-radius: 50%; z-index: -1; background: radial-gradient(circle, color-mix(in srgb, var(--tone) 28%, transparent), transparent 65%); pointer-events: none; }
 .modal-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
@@ -488,7 +501,7 @@ html:has(.game-stage.phase-playing:hover) :is(.cursor-dot, .cursor-ring) { opaci
 .banner-sub { font-size: 14px; color: var(--soft); }
 
 /* Panels: the briefing, the debrief and the board placement. */
-.game-panel { position: absolute; left: 50%; top: 50%; z-index: 4; width: min(440px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; translate: -50% -50%; display: flex; flex-direction: column; gap: 14px; padding: 28px; border-radius: 26px; background: linear-gradient(160deg, rgba(22, 21, 32, 0.9), rgba(10, 10, 16, 0.88)); border: 1px solid var(--line-2); backdrop-filter: blur(10px); box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.game-panel { position: absolute; left: 50%; top: 50%; z-index: 4; width: min(440px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; translate: -50% -50%; display: flex; flex-direction: column; gap: 14px; padding: 28px; border-radius: 26px; background: linear-gradient(160deg, rgba(22, 21, 32, 0.9), rgba(10, 10, 16, 0.88)); border: 1px solid var(--line-2); box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
 .game-panel::-webkit-scrollbar { display: none; }
 .game-panel.center { text-align: center; align-items: center; }
 .panel-kicker { font-family: var(--mono); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--cyan); }
@@ -539,8 +552,8 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .board-title strong { display: block; font-family: var(--display); font-weight: 600; font-size: 20px; line-height: 1.1; letter-spacing: -0.03em; }
 .board-title small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
 .board-mode { flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; background: var(--surface-2); font-size: 12px; color: var(--soft); }
-.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #45ff9a; animation: live-dot 2s infinite; }
-@keyframes live-dot { 0% { box-shadow: 0 0 0 0 rgba(69, 255, 154, 0.6); } 70%, 100% { box-shadow: 0 0 0 7px rgba(69, 255, 154, 0); } }
+.live-dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: #45ff9a; }
+.live-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: inherit; opacity: 0; animation: pulse 2s ease-out infinite; }
 .board-tabs { display: flex; gap: 2px; padding: 4px; margin-bottom: 18px; border-radius: 999px; background: var(--surface-2); }
 .board-tabs button { position: relative; flex: 1; min-height: 36px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; font-size: 13px; font-weight: 500; color: var(--muted); transition: color 0.3s; }
 .board-tabs button > span:last-child { position: relative; }

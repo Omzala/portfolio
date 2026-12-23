@@ -44,8 +44,8 @@ export default function Hero({ ready }) {
   const [pokes, setPokes] = useState(0);
   const reduce = useReducedMotion();
   const poke = () => setPokes(count => count + 1);
-  const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end start'] });
-  const p = useSpring(scrollYProgress, { stiffness: 140, damping: 30, mass: 0.4 });
+  // Lenis already smooths the scroll; a spring on top of it would only trail behind the page.
+  const { scrollYProgress: p } = useScroll({ target: ref, offset: ['start start', 'end start'] });
   const nameY = useTransform(p, [0, 1], ['0%', '-40%']);
   const nameOpacity = useTransform(p, [0, 0.75], [1, 0]);
   const raccoonY = useTransform(p, [0, 1], ['0%', '-55%']);

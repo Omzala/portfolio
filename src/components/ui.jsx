@@ -53,19 +53,24 @@ export function useTilt(max = 10) {
   useEffect(() => {
     const element = ref.current;
     if (!element || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !finePointer()) return;
-    const move = event => {
+    let raf = 0;
+    let pointer = null;
+    // A fast mouse reports far more often than the screen redraws, so tilt once per frame.
+    const move = event => { pointer = event; raf ||= requestAnimationFrame(apply); };
+    const apply = () => {
+      raf = 0;
       const rect = element.getBoundingClientRect();
-      const px = (event.clientX - rect.left) / rect.width - 0.5;
-      const py = (event.clientY - rect.top) / rect.height - 0.5;
+      const px = (pointer.clientX - rect.left) / rect.width - 0.5;
+      const py = (pointer.clientY - rect.top) / rect.height - 0.5;
       element.style.setProperty('--rx', `${(-py * max).toFixed(2)}deg`);
       element.style.setProperty('--ry', `${(px * max).toFixed(2)}deg`);
       element.style.setProperty('--mx', `${((px + 0.5) * 100).toFixed(1)}%`);
       element.style.setProperty('--my', `${((py + 0.5) * 100).toFixed(1)}%`);
     };
-    const leave = () => { element.style.setProperty('--rx', '0deg'); element.style.setProperty('--ry', '0deg'); };
+    const leave = () => { cancelAnimationFrame(raf); raf = 0; element.style.setProperty('--rx', '0deg'); element.style.setProperty('--ry', '0deg'); };
     element.addEventListener('pointermove', move);
     element.addEventListener('pointerleave', leave);
-    return () => { element.removeEventListener('pointermove', move); element.removeEventListener('pointerleave', leave); };
+    return () => { cancelAnimationFrame(raf); element.removeEventListener('pointermove', move); element.removeEventListener('pointerleave', leave); };
   }, [max]);
   return ref;
 }
