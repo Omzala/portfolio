@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { motion, useAnimationFrame, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform, useVelocity } from 'framer-motion';
+import { motion, useAnimationFrame, useInView, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform, useVelocity } from 'framer-motion';
 import { marquee } from '../data.js';
 
 const wrap = (min, max, value) => { const range = max - min; return ((((value - min) % range) + range) % range) + min; };
@@ -7,6 +7,8 @@ const wrap = (min, max, value) => { const range = max - min; return ((((value - 
 // Runs on its own and speeds up (or reverses) with the scroll.
 function Row({ items, speed, className, separator }) {
   const reduce = useReducedMotion();
+  const row = useRef(null);
+  const visible = useInView(row);
   const base = useMotionValue(0);
   const { scrollY } = useScroll();
   const velocity = useSpring(useVelocity(scrollY), { damping: 50, stiffness: 400 });
@@ -14,13 +16,13 @@ function Row({ items, speed, className, separator }) {
   const x = useTransform(base, value => `${wrap(-50, 0, value)}%`);
   const direction = useRef(1);
   useAnimationFrame((_, delta) => {
-    if (reduce) return;
+    if (reduce || !visible) return;
     let move = direction.current * speed * (delta / 1000);
     if (factor.get() < 0) direction.current = -1; else if (factor.get() > 0) direction.current = 1;
     move += direction.current * move * Math.abs(factor.get());
     base.set(base.get() + move);
   });
-  return <div className={`marquee-row ${className}`}>
+  return <div ref={row} className={`marquee-row ${className}`}>
     <motion.div className="marquee-track" style={{ x }}>
       {[0, 1].map(copy => <div className="marquee-group" key={copy} aria-hidden={copy ? 'true' : undefined}>
         {items.map(item => <span key={item}>{item}<i aria-hidden="true">{separator}</i></span>)}

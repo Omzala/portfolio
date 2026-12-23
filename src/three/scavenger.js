@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { POWERS, SECTORS, SECTOR_BONUS, SECTOR_SECONDS, WARP_SECONDS } from '../lib/arcade.js';
-import { compileScene, createStage, prefersReducedMotion, runWhileVisible } from './stage.js';
+import { compileScene, createStage, prefersReducedMotion } from './stage.js';
+import { runWhileVisible } from '../lib/ticker.js';
 import { PALETTES, buildShip, createFarField, createKit, createMarkers, createNoiseVolume, createSky } from './scavenger-art.js';
 import { createDebris, createParticles, createShockwaves, createStreaks } from './scavenger-fx.js';
 
@@ -40,7 +41,7 @@ const looks = Object.fromEntries(Object.entries(PALETTES).map(([id, p]) => [id, 
 // A self-contained arcade engine. React owns the UI and talks to it through the returned controls.
 // onHud gets the numbers ten times a second; onEvent announces sectors and power-ups; onOver ends a flight.
 export function createScavenger(host, { onHud, onOver, onEvent }) {
-  const stage = createStage(host, { maxPixelRatio: MAX_PIXEL_RATIO, reflections: true, lights: false });
+  const stage = createStage(host, { maxPixelRatio: MAX_PIXEL_RATIO, reflections: true, lights: false, adaptive: false });
   if (!stage) return null;
   const { renderer, scene, dispose: disposeStage } = stage;
   // Rendered straight to the screen (no post-processing) with a neutral tone curve: highlights roll off
@@ -513,7 +514,8 @@ export function createScavenger(host, { onHud, onOver, onEvent }) {
       pacer.frames += 1;
       if (dt > pacer.refresh * 1.6) pacer.late += 1;
       if (pacer.frames >= 120) {
-        pacer.refresh = Math.max(1 / 360, pacer.shortest);
+        // Never slower than 60 Hz: a GPU that misses every frame would otherwise pass for a slow screen.
+        pacer.refresh = Math.min(1 / 60, Math.max(1 / 360, pacer.shortest));
         pacer.strikes = pacer.late / pacer.frames > 0.08 ? pacer.strikes + 1 : 0;
         if (pacer.strikes >= 2) {
           if (!pacer.half && pacer.refresh < 1 / 100) pacer.half = true;
@@ -760,7 +762,7 @@ export function createScavenger(host, { onHud, onOver, onEvent }) {
   const ready = compileScene(renderer, scene, camera).then(() => {
     if (disposed) return;
     warmUp();
-    stop = runWhileVisible(host, frame);
+    stop = runWhileVisible(host, frame, { selfPaced: true });
   });
 
   return {

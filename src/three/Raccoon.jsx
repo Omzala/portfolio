@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { compileScene, createStage, glowTexture, prefersReducedMotion, runWhileVisible } from './stage.js';
+import { compileScene, createStage, glowTexture, prefersReducedMotion } from './stage.js';
 import RaccoonArt from '../components/RaccoonArt.jsx';
 import { introDone } from '../lib/intro.js';
+import { runWhileVisible } from '../lib/ticker.js';
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0, ...extra });
 const glow = color => new THREE.MeshBasicMaterial({ color, toneMapped: false });
@@ -200,8 +201,11 @@ export default function Raccoon({ pokes = 0, onPoke }) {
     renderer.domElement.addEventListener('click', onClick);
 
     const frame = (dt, t) => {
-      look.x += (pointer.x - look.x) * 0.07;
-      look.y += (pointer.y - look.y) * 0.07;
+      // Easing rates are per 60 Hz frame, scaled so Bandit moves the same on any screen or a slow frame.
+      const steps = dt ? dt * 60 : 1;
+      const ease = rate => 1 - Math.pow(1 - rate, steps);
+      look.x += (pointer.x - look.x) * ease(0.07);
+      look.y += (pointer.y - look.y) * ease(0.07);
       const float = Math.sin(t * 1.4) * 0.16;
       let lift = 0;
       let boost = 0;
@@ -211,10 +215,10 @@ export default function Raccoon({ pokes = 0, onPoke }) {
         boost = Math.sin(Math.PI * trick);
         bandit.root.rotation.z = easeOut(trick) * Math.PI * 2;
       } else {
-        bandit.root.rotation.z += (-look.x * 0.12 - bandit.root.rotation.z) * 0.08;
+        bandit.root.rotation.z += (-look.x * 0.12 - bandit.root.rotation.z) * ease(0.08);
       }
       bandit.root.position.y = float + lift;
-      bandit.root.rotation.y += (-0.3 + look.x * 0.45 - bandit.root.rotation.y) * 0.08;
+      bandit.root.rotation.y += (-0.3 + look.x * 0.45 - bandit.root.rotation.y) * ease(0.08);
       bandit.root.rotation.x = look.y * 0.12;
       bandit.head.rotation.y = look.x * 0.35;
       bandit.head.rotation.x = look.y * 0.25;
@@ -222,12 +226,12 @@ export default function Raccoon({ pokes = 0, onPoke }) {
 
       if (t > nextBlink) nextBlink = t + 2.4 + Math.random() * 2.6;
       const blink = nextBlink - t < 0.13 ? 0.1 : 1;
-      bandit.eyes.forEach(({ eye }) => { eye.scale.y += (blink - eye.scale.y) * 0.55; });
+      bandit.eyes.forEach(({ eye }) => { eye.scale.y += (blink - eye.scale.y) * ease(0.55); });
 
       if (t > nextWave + 1.9) nextWave = t + 4.5 + Math.random() * 3;
       const waving = t > nextWave && t < nextWave + 1.9;
       const [left, right] = bandit.arms;
-      right.rotation.z += ((waving ? 2.55 + Math.sin(t * 13) * 0.32 : 0.32 + Math.sin(t * 1.4) * 0.06) - right.rotation.z) * 0.14;
+      right.rotation.z += ((waving ? 2.55 + Math.sin(t * 13) * 0.32 : 0.32 + Math.sin(t * 1.4) * 0.06) - right.rotation.z) * ease(0.14);
       left.rotation.z = -0.32 - Math.sin(t * 1.4) * 0.06 - boost * 0.6;
 
       bandit.flames.forEach((flame, i) => {

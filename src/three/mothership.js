@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { compileScene, createStage, glowTexture, prefersReducedMotion, runWhileVisible } from './stage.js';
+import { compileScene, createStage, glowTexture, prefersReducedMotion } from './stage.js';
+import { runWhileVisible } from '../lib/ticker.js';
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.3, ...extra });
 const glow = color => new THREE.MeshBasicMaterial({ color, toneMapped: false });
@@ -386,6 +387,9 @@ export function createMothership(host, { speed: speedLabel, scrap: scrapLabel } 
 
   const reduced = prefersReducedMotion();
   const ahead = new THREE.Vector3();
+  const chaseColor = new THREE.Color();
+  const chaseDim = new THREE.Color(0x3a1a10);
+  const chaseLit = new THREE.Color(0xffa060);
   let progress = null;
   let velocity = 0;
   let hauled = 4212;
@@ -398,8 +402,9 @@ export function createMothership(host, { speed: speedLabel, scrap: scrapLabel } 
     const rect = host.getBoundingClientRect();
     const target = reduced ? 0.5 : THREE.MathUtils.clamp((window.innerHeight - rect.top) / (window.innerHeight + rect.height), 0, 1);
     progress = progress === null || !dt ? target : progress + (target - progress) * Math.min(1, dt * 2.5);
-    look.x += (pointer.x - look.x) * 0.04;
-    look.y += (pointer.y - look.y) * 0.04;
+    const turn = 1 - Math.pow(0.96, dt * 60);
+    look.x += (pointer.x - look.x) * turn;
+    look.y += (pointer.y - look.y) * turn;
 
     const previousX = ship.root.position.x;
     // In from the right and out towards the left. On wide screens it passes a little right of centre,
@@ -430,7 +435,7 @@ export function createMothership(host, { speed: speedLabel, scrap: scrapLabel } 
     ship.eyes.forEach(eye => { eye.scale.y += (0.12 * blink - eye.scale.y) * 0.5; });
     for (let i = 0; i < ship.chaseCount; i++) {
       const glowAt = Math.max(0, 1 - (((i / ship.chaseCount - t * 0.7) % 1) + 1) % 1 * 5);
-      const color = new THREE.Color(0x3a1a10).lerp(new THREE.Color(0xffa060), glowAt);
+      const color = chaseColor.lerpColors(chaseDim, chaseLit, glowAt);
       ship.chase.setColorAt(i * 2, color);
       ship.chase.setColorAt(i * 2 + 1, color);
     }

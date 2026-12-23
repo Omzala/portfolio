@@ -3,6 +3,7 @@ import { AnimatePresence, animate, motion, useReducedMotion } from 'framer-motio
 import { ArrowUp, Crown, Flame, Gauge, Hourglass, Magnet, Rocket, RotateCcw, Smartphone, Sparkles, Trophy, UserRound, Zap } from 'lucide-react';
 import { FadeUp, Kicker, RevealText, ease } from '../components/ui.jsx';
 import { introDone, introSkipped } from '../lib/intro.js';
+import { holdAmbient } from '../lib/ticker.js';
 import { POWERS, SECTOR_BONUS, SECTOR_SECONDS, SECTORS } from '../lib/arcade.js';
 import { TIERS, TOP, claimRun, finishRun, loadBoard, rememberedName, startRun, tierFor } from '../lib/leaderboard.js';
 
@@ -327,6 +328,10 @@ export default function Arcade() {
     else boot();
     return () => { cancelled = true; observer.disconnect(); engine.current?.dispose(); engine.current = null; };
   }, [finish]);
+
+  // The flight gets the GPU to itself: the starfield behind the page rests until it is over.
+  const flying = phase === 'countdown' || phase === 'playing';
+  useEffect(() => (flying ? holdAmbient() : undefined), [flying]);
 
   useEffect(() => {
     if (phase !== 'countdown') return;
