@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { dropToLightestScale, onRenderScale, renderScale } from '../lib/ticker.js';
+import { onStrain, sharpness } from '../lib/ticker.js';
 
 export const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -21,18 +21,17 @@ export function keepDrawn(renderer, draw) {
 
 // Creates a transparent renderer lit for deep space: a soft indigo fill, a warm key and a periwinkle rim.
 // Returns null when WebGL is unavailable so callers can show their fallback.
-// `adaptive` stages follow the page's render scale (see ticker.js); the arcade looks after its own.
-export function createStage(host, { maxPixelRatio = 1.75, antialias = true, reflections = false, lights = true, adaptive = true } = {}) {
+// `adaptive` stages are as sharp as the rest of the page (see ticker.js); the arcade looks after its own.
+export function createStage(host, { maxPixelRatio = 2, antialias = true, reflections = false, lights = true, adaptive = true } = {}) {
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias, alpha: true, powerPreference: 'high-performance' });
   } catch {
     return null;
   }
-  const applyScale = () => renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio) * (adaptive ? renderScale() : 1));
-  if (adaptive && drawnInSoftware(renderer)) dropToLightestScale();
+  const applyScale = () => renderer.setPixelRatio(adaptive ? Math.max(1, sharpness(host.clientWidth || 1, host.clientHeight || 1)) : Math.min(window.devicePixelRatio, maxPixelRatio));
   applyScale();
-  const unfollow = adaptive ? onRenderScale(applyScale) : () => {};
+  const unfollow = adaptive ? onStrain(applyScale) : () => {};
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;

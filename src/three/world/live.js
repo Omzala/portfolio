@@ -1,6 +1,7 @@
 // What the page tells the 3D world, read once per frame. Plain fields rather than React state, so a scroll
 // or a hover never re-renders anything.
 export const live = {
+  origin: null,       // called every frame on the way down to Vadodara, to place the labels (see sections/Origin.jsx)
   chapter: 0,         // where the journey is right now (see src/lib/journey.js)
   work: {
     ids: [],          // projects on show, in order

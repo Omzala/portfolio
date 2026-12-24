@@ -29,14 +29,14 @@ export default function Header({ ready }) {
   const before = useRef(0);
   // The page ends in daylight, so the header trades its night colours for ink on white on the way down.
   useJourney(chapter => {
-    setDawn(chapter > 4.62);
+    setDawn(chapter > 4.97);
     // On a phone held sideways it would hide a fifth of the page, so there it leaves on the way down and comes
     // back as soon as you scroll up.
     const y = window.scrollY, moved = y - before.current;
     if (Math.abs(moved) > 6) { before.current = y; setAway(moved > 0 && y > 80); }
     setScrolled(window.scrollY > window.innerHeight * 0.5);
-    // The section you are in is the last one whose top has passed the middle of the screen.
-    setActive(sections.findLast(([, id]) => document.getElementById(id)?.getBoundingClientRect().top <= window.innerHeight * 0.45)?.[1] ?? 'home');
+    // The section you are in is the last one whose top has passed the middle of the screen. The way home has no link of its own.
+    setActive([...sections.slice(0, -1).map(([, id]) => id), 'origin', 'contact'].findLast(id => document.getElementById(id)?.getBoundingClientRect().top <= window.innerHeight * 0.45) ?? 'home');
   });
 
   useEffect(() => {

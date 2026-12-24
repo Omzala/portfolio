@@ -3,8 +3,8 @@ import { FadeUp, RevealText, writeDigits } from '../components/ui.jsx';
 import { introDone, introSkipped } from '../lib/intro.js';
 import { onceOnScreen } from '../lib/onscreen.js';
 
-// Bandit's mothership cruises through a wide band below the arcade: it glides across as the page scrolls
-// past, escorted by two shuttles, beaming scrap up through its tractor beam.
+// Bandit's mothership cruises through a wide band below the arcade, with Bandit at the controls: it glides
+// across as the page scrolls past, escorted by two shuttles, beaming scrap up into its hangar.
 export default function Mothership() {
   const stage = useRef(null);
   const speed = useRef(null);
@@ -20,8 +20,9 @@ export default function Mothership() {
       try {
         const { createMothership } = await import('../three/mothership.js');
         if (cancelled) return;
-        ship = createMothership(element, { onSpeed: text => writeDigits(speed.current, text), onScrap: text => writeDigits(scrap.current, text) });
+        ship = await createMothership(element, { onSpeed: text => writeDigits(speed.current, text), onScrap: text => writeDigits(scrap.current, text) });
         if (!ship) { setFailed(true); return; }
+        if (cancelled) { ship.dispose(); return; }
         await ship.ready;
       } catch { setFailed(true); }
       finally { introDone('mothership'); }
@@ -40,8 +41,8 @@ export default function Mothership() {
         <FadeUp as="p" className="lede">Bandit’s mothership. Every bit of scrap you grab in the arcade gets beamed up into its hangar.</FadeUp>
       </div>
       <FadeUp as="dl" className="bay-telemetry">
-        <div><dt>Velocity</dt><dd ref={speed} /></div>
-        <div><dt>Scrap hauled</dt><dd ref={scrap} /></div>
+        {!failed && <div><dt>Velocity</dt><dd ref={speed} /></div>}
+        {!failed && <div><dt>Scrap hauled</dt><dd ref={scrap} /></div>}
         <div><dt>Status</dt><dd>{failed ? 'Out of range' : 'Cruising'}</dd></div>
       </FadeUp>
     </div>

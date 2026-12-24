@@ -1,36 +1,54 @@
-// The page is one trip: up from the salt desert, out past the Moon and back down for sunrise. This maps the
+// The page is one trip: up from the salt desert, out past the Moon, and home to Vadodara for sunrise. This maps the
 // scroll position to a chapter number that the 3D world, the header and the altimeter all share.
 //   0 on the ground · 0–1 the climb · 1–2 about · 2–3 the work, in orbit · 3–4 arcade and mothership
-//   4–5 re-entry · 5–6 contact and the landing
+//   4–5 from the whole Earth down to Vadodara · 5–6 contact · 6–7 the landing
 const byId = id => document.getElementById(id);
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+export const LAST = 7;
 
 export function chapterAt() {
-  const about = byId('about'), stage = byId('work-stage'), reentry = byId('reentry'), contact = byId('contact');
-  if (!about || !stage || !reentry || !contact) return 0;
+  const about = byId('about'), stage = byId('work-stage'), origin = byId('origin'), landing = byId('landing');
+  if (!about || !stage || !origin || !landing) return 0;
   // The window's own height changes as a phone's address bar comes and goes; these two don't. The pinned stage is as
   // tall as the screen with the bar showing, and the 3D world as tall as it is without.
   const y = window.scrollY, vh = stage.firstElementChild.offsetHeight, full = document.querySelector('.world')?.offsetHeight ?? window.innerHeight;
   const top = element => element.getBoundingClientRect().top + y;
-  const work = top(stage), end = Math.max(1, document.documentElement.scrollHeight - full);
-  const knots = [0, top(about) - vh * 0.4, work, work + Math.max(1, stage.offsetHeight - vh), top(reentry) - vh * 0.7, top(contact) - vh * 0.3, end];
+  const work = top(stage), home = top(origin), end = Math.max(1, document.documentElement.scrollHeight - full);
+  const knots = [0, top(about) - vh * 0.4, work, work + Math.max(1, stage.offsetHeight - vh), home, home + Math.max(1, origin.offsetHeight - vh), Math.min(top(landing) - vh * 0.9, end - 1), end];
   let i = 1;
   while (i < knots.length - 1 && y > knots[i]) i++;
   return clamp(i - 1 + (y - knots[i - 1]) / Math.max(1, knots[i] - knots[i - 1]), i - 1, i);
 }
 
-// Height above the desert in metres, at real landmarks: clouds, airliners, the edge of space, the space
-// station and the Moon. It climbs evenly in powers of ten.
-const HEIGHTS = [[0, 0], [0.12, 12], [0.35, 700], [0.62, 6000], [0.8, 24000], [1, 60000], [1.75, 100000], [2, 408000], [3, 408000], [3.35, 35786000], [3.7, 384400000], [4.15, 384400000], [4.55, 100000], [4.75, 11000], [5.1, 900], [5.5, 60], [5.95, 0]];
-const PLACES = [[0.1, 'Rann of Kutch'], [0.6, 'Lifting off'], [0.75, 'Above the clouds'], [1.35, 'Stratosphere'], [1.95, 'Edge of space'], [3.1, 'Space station orbit'], [3.5, 'Satellite belt'], [4.2, 'As far as the Moon'], [4.7, 'Re-entry'], [5.5, 'Coming in to land'], [7, 'Rann of Kutch']];
-
-export function heightAt(chapter) {
-  let i = 1;
-  while (i < HEIGHTS.length - 1 && chapter > HEIGHTS[i][0]) i++;
-  const [a, low] = HEIGHTS[i - 1], [b, high] = HEIGHTS[i];
-  const t = clamp((chapter - a) / (b - a), 0, 1);
-  return Math.pow(10, Math.log10(low + 1) * (1 - t) + Math.log10(high + 1) * t) - 1;
+// A smooth curve through [at, value, at, value, ...]. It passes every point without stopping there, and never
+// overshoots, so an even scroll gives an even picture. (Fritsch–Carlson monotone cubic.)
+export function curve(keys) {
+  const n = keys.length / 2, x = i => keys[i * 2], y = i => keys[i * 2 + 1], slope = [], tangent = [];
+  for (let i = 0; i < n - 1; i++) slope.push((y(i + 1) - y(i)) / (x(i + 1) - x(i)));
+  for (let i = 0; i < n; i++) {
+    const a = slope[i - 1] ?? slope[i], b = slope[i] ?? slope[i - 1];
+    tangent.push(a * b <= 0 ? 0 : (2 * a * b) / (a + b));
+  }
+  return at => {
+    if (at <= x(0)) return y(0);
+    if (at >= x(n - 1)) return y(n - 1);
+    let i = 0;
+    while (at > x(i + 1)) i++;
+    const h = x(i + 1) - x(i), t = (at - x(i)) / h, u = 1 - t;
+    return u * u * (1 + 2 * t) * y(i) + t * u * u * h * tangent[i] + t * t * (3 - 2 * t) * y(i + 1) - t * t * u * h * tangent[i + 1];
+  };
 }
+const powers = keys => { const f = curve(keys.map((value, i) => (i % 2 ? Math.log(value) : value))); return at => Math.exp(f(at)); };
+
+// How far above the ground the camera is in space, in km. The way down to Vadodara is one even zoom: between the
+// whole Earth and the city every tenth of a screen brings it closer by the same share.
+export const altitudeAt = powers([0.66, 45, 1, 95, 1.6, 150, 2, 260, 2.5, 380, 3, 470, 3.2, 520]);
+export const approachAt = powers([3.4, 46000, 3.75, 30000, 4.04, 20500, 4.16, 10600, 4.3, 2805, 4.44, 742, 4.58, 196, 4.72, 52, 4.84, 25, 4.93, 21.5, 5, 11]);
+
+// What the altimeter reads, in metres. It climbs evenly in powers of ten; past the work it is out by the Moon.
+const HEIGHTS = curve([0, 0, 0.12, 1.1, 0.35, 2.85, 0.62, 3.8, 0.8, 4.5, 1, 4.98, 1.6, 5.18, 2, 5.42, 3, 5.67, 3.25, 7.4, 3.5, 8.585, 3.7, 8.585, 3.95, 7.6, 4.04, 7.31, 4.16, 7.03, 4.72, 4.72, 4.84, 4.4, 4.93, 4.33, 5, 4.04, 5.6, 2.8, 6.2, 1.9, 6.7, 1, 6.96, 0]);
+export const heightAt = chapter => Math.max(0, Math.pow(10, HEIGHTS(chapter)) - 1);
+const PLACES = [[0.1, 'Rann of Kutch'], [0.6, 'Lifting off'], [0.75, 'Above the clouds'], [1.35, 'Edge of space'], [2.35, 'Low Earth orbit'], [3.1, 'Space station orbit'], [3.4, 'Satellite belt'], [3.8, 'As far as the Moon'], [4.12, 'Homeward bound'], [4.42, 'Above India'], [4.66, 'Above Gujarat'], [5.05, 'Vadodara'], [6.6, 'Coming in to land'], [9, 'Rann of Kutch']];
 export const placeAt = chapter => PLACES.find(([until]) => chapter < until)[1];
 
 export function readHeight(metres) {

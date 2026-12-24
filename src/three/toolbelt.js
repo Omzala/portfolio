@@ -9,7 +9,7 @@ const DEPTH = 30;
 // Draws the toolbelt's tiles as solid blocks. The physics stays two-dimensional and in pixels; this scene
 // uses the same pixels, so a block always sits exactly where its body is, and leans into its own movement.
 export function createToolbelt(host, tiles) {
-  const stage = createStage(host, { maxPixelRatio: 1.75, reflections: true, lights: false });
+  const stage = createStage(host, { reflections: true, lights: false });
   if (!stage) return null;
   const { renderer, scene, dispose } = stage;
   // The same tone curve as the world behind it, so the colours match.
@@ -21,22 +21,22 @@ export function createToolbelt(host, tiles) {
   rim.position.set(0.8, -0.6, 0.35);
   scene.add(new THREE.HemisphereLight(0xdfe5ff, 0x6a6496, 0.75), key, rim);
   const camera = new THREE.PerspectiveCamera(24, 1, 10, 6000);
-  const font = getComputedStyle(document.documentElement).getPropertyValue('--display').trim() || 'serif';
+  const font = getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || 'sans-serif';
 
   const meshes = tiles.map(({ label, tone, w, h, size }, i) => {
     const geometry = solids.plate([outline.round(w, h, 13), DEPTH], { bevel: 3.5, curve: 7 });
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: COLORS[tone], roughness: 0.42 }));
     // The label is printed on the front face.
-    const scale = 2, canvas = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * scale), height: Math.ceil(h * scale) }), ink = canvas.getContext('2d');
+    const scale = 3, canvas = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * scale), height: Math.ceil(h * scale) }), ink = canvas.getContext('2d');
     ink.scale(scale, scale);
-    ink.font = `${size}px ${font}`;
+    ink.font = `semi-expanded 640 ${size}px ${font}`;
     ink.textAlign = 'center';
     ink.textBaseline = 'alphabetic';
     ink.fillStyle = INKS[tone];
     ink.fillText(label, w / 2, h / 2 + size * 0.3);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 4;
+    map.anisotropy = 8;
     const print = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }));
     print.position.z = DEPTH / 2 + 0.3;
     mesh.add(print);
@@ -54,9 +54,13 @@ export function createToolbelt(host, tiles) {
     camera.updateProjectionMatrix();
   };
   resize();
+  // Out of sight until they have somewhere to be. The first picture, which sends every label to the graphics card,
+  // is drawn now rather than in the middle of a scroll.
+  meshes.forEach(mesh => mesh.position.set(0, 0, -DEPTH / 2));
+  const ready = compileScene(renderer, scene, camera).then(() => { renderer.render(scene, camera); renderer.clear(); });
 
   return {
-    ready: compileScene(renderer, scene, camera),
+    ready,
     resize,
     // `bodies` are the physics bodies, in the same order as `tiles`.
     draw(bodies, dt, t, floating) {

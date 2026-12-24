@@ -1,470 +1,384 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { compileScene, createStage, glowTexture, prefersReducedMotion } from './stage.js';
+import { compileScene, createStage, drawnInSoftware, glowTexture, prefersReducedMotion } from './stage.js';
 import { runWhileVisible } from '../lib/ticker.js';
+import { loadBuffer } from '../lib/load.js';
+import { createBandit, readBandit, vinyl } from './world/bandit.js';
+import { seeded } from './world/noise.js';
+import { BRIDGE, ENGINES, HANGAR, NAME, RING_X, TAIL, buildScrap, buildShip, buildShuttle, buildWindows } from './ship.js';
+import banditUrl from '../assets/bandit.bin?url';
+import shadingUrl from '../assets/ship.bin?url';
 
-const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.3, ...extra });
-const glow = color => new THREE.MeshBasicMaterial({ color, toneMapped: false });
-const rand = (min, max) => min + Math.random() * (max - min);
+const { clamp, lerp } = THREE.MathUtils;
+const PI = Math.PI;
 
-function add(parent, geometry, material, { p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1] } = {}) {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(...p);
-  mesh.rotation.set(...r);
-  mesh.scale.set(...s);
-  parent.add(mesh);
-  return mesh;
+const ALONG = 'varying vec2 vUv; varying vec3 vNormal, vEye; void main() { vUv = uv; vNormal = normalMatrix * normal; vec4 at = modelViewMatrix * vec4(position, 1.0); vEye = -at.xyz; gl_Position = projectionMatrix * at; }';
+
+// Engine plumes: white-hot at the bell with a chain of shock diamonds, cooling along their length, and soft
+// where they turn away from the eye.
+const PLUME = /* glsl */`
+  varying vec2 vUv; varying vec3 vNormal, vEye;
+  uniform float uTime, uThrust; uniform vec3 uCore, uEdge;
+  void main() {
+    float along = vUv.y, facing = abs(dot(normalize(vNormal), normalize(vEye))), body = smoothstep(0.0, 0.95, facing);
+    float flicker = 0.93 + 0.07 * sin(uTime * 41.0 + along * 23.0) * sin(uTime * 27.0 + along * 11.0);
+    float diamonds = pow(0.5 + 0.5 * cos(along * 46.0 + 0.4), 5.0) * exp(-along * 5.5) * body * body;
+    float core = body * body * exp(-along * 7.0);
+    float alpha = body * pow(1.0 - along, 1.8) * flicker * (0.5 + 0.3 * uThrust);
+    gl_FragColor = vec4(mix(uEdge, uCore, clamp(core * 1.5 + diamonds, 0.0, 1.0)) * (1.0 + core + diamonds), alpha + diamonds * 0.4 + core * 0.35);
+    #include <colorspace_fragment>
+  }
+`;
+// The hangar's beam: soft sided, fading as it goes down, with rings of light climbing it.
+const BEAM = /* glsl */`
+  varying vec2 vUv; varying vec3 vNormal, vEye;
+  uniform float uTime; uniform vec3 uTint;
+  void main() {
+    float down = 1.0 - vUv.y, facing = abs(dot(normalize(vNormal), normalize(vEye)));
+    float rings = pow(0.5 + 0.5 * sin(down * 34.0 + uTime * 4.2), 8.0);
+    float alpha = smoothstep(0.0, 0.8, facing) * pow(1.0 - down, 1.3) * (0.17 + rings * 0.12) + (1.0 - smoothstep(0.0, 0.3, facing)) * pow(1.0 - down, 2.0) * 0.05;
+    gl_FragColor = vec4(uTint, alpha);
+    #include <colorspace_fragment>
+  }
+`;
+// The inside of the bridge: dark, lit from the ceiling, with rows of instruments on the back wall.
+const CABIN = /* glsl */`
+  varying vec3 vAt; uniform float uTime;
+  float chance(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  void main() {
+    vec3 c = mix(vec3(0.012, 0.016, 0.055), vec3(0.055, 0.075, 0.21), smoothstep(-0.5, 0.9, vAt.y));
+    c += vec3(0.95, 0.62, 0.34) * pow(max(dot(normalize(vAt), normalize(vec3(0.0, 0.93, -0.25))), 0.0), 14.0) * 0.8;
+    vec2 cell = vec2(atan(vAt.x, -vAt.z) * 13.0, vAt.y * 15.0), id = floor(cell), at = abs(fract(cell) - 0.5);
+    float lamp = 1.0 - smoothstep(-0.02, 0.05, max(at.x - 0.27, at.y - 0.12)), roll = chance(id);
+    float on = step(0.45, roll) * step(-3.5, id.y) * step(id.y, 3.5) * step(abs(id.x + 0.5), 10.0) * (0.55 + 0.45 * step(0.35, fract(roll * 9.0 + uTime * (0.1 + roll * 0.3))));
+    c += mix(mix(vec3(0.95, 0.60, 0.28), vec3(0.32, 0.50, 0.95), step(0.7, roll)), vec3(0.75, 0.12, 0.08), step(0.93, roll)) * lamp * on * 0.75;
+    gl_FragColor = vec4(c, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+const additive = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ uniforms, vertexShader: ALONG, fragmentShader, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+
+// Dust rushing past, drawn as soft strips a little over a pixel wide however sharp the screen is.
+function buildStreaks(count, way) {
+  const random = seeded(41), seeds = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) seeds.set([random(), (random() - 0.5) * 20, -3.6 - random() * 24, random()], i * 4);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
+  geometry.instanceCount = count;
+  const uniforms = { uShift: { value: 0 }, uStretch: { value: 1 }, uSize: { value: new THREE.Vector2(1, 1) }, uWay: { value: way }, uAside: { value: way.clone().cross(new THREE.Vector3(0, 1, 0)) } };
+  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      attribute vec4 aSeed; varying vec2 vAt; varying float vGlow;
+      uniform float uShift, uStretch; uniform vec2 uSize; uniform vec3 uWay, uAside;
+      void main() {
+        float pace = 0.7 + 0.6 * fract(aSeed.w * 7.31), run = mod(aSeed.x * 60.0 + uShift * pace, 60.0) - 30.0;
+        vec3 head = uWay * run + uAside * aSeed.z + vec3(0.0, aSeed.y, 0.0), back = head - uWay * (0.5 + 1.9 * fract(aSeed.w * 3.77)) * uStretch;
+        vec4 a = projectionMatrix * viewMatrix * vec4(back, 1.0), b = projectionMatrix * viewMatrix * vec4(head, 1.0);
+        vec2 line = (b.xy / b.w - a.xy / a.w) * uSize;
+        vec2 aside = normalize(vec2(-line.y, line.x) + 1e-5) / uSize;
+        vec4 at = mix(a, b, position.x);
+        at.xy += aside * position.y * 1.5 * 2.0 * at.w;
+        gl_Position = at;
+        vAt = position.xy;
+        float near = min(a.w, b.w);
+        vGlow = (0.3 + 0.7 * fract(aSeed.w * 13.7)) * smoothstep(5.0, 11.0, near) * smoothstep(48.0, 22.0, near) * smoothstep(30.0, 24.0, abs(run));
+      }`,
+    fragmentShader: 'varying vec2 vAt; varying float vGlow; void main() { gl_FragColor = vec4(0.80, 0.86, 1.0, vGlow * vAt.x * vAt.x * exp(-vAt.y * vAt.y * 3.4) * 0.75);\n#include <colorspace_fragment>\n}',
+  }));
+  mesh.frustumCulled = false;
+  return { mesh, uniforms };
 }
 
-// The hull is a lathe along x (engines at -x, nose at +x), squashed into a wide, low carrier.
-const HULL = [[0.1, -3.4], [0.8, -3.35], [1.25, -2.8], [1.5, -1.6], [1.55, -0.2], [1.4, 1.2], [1.05, 2.4], [0.6, 3.2], [0.22, 3.6], [0, 3.7]];
-const FLAT_Y = 0.55;
-const FLAT_Z = 1.15;
-const radiusAt = x => {
-  for (let i = 1; i < HULL.length; i++) {
-    const [r1, a1] = HULL[i - 1];
-    const [r2, a2] = HULL[i];
-    if (x <= a2) return r1 + ((r2 - r1) * (x - a1)) / (a2 - a1);
-  }
-  return 0;
-};
-const topAt = x => radiusAt(x) * FLAT_Y;
-// Where the hull surface sits sideways (z) at a given length (x) and height (y).
-const sideAt = (x, y) => {
-  const r = radiusAt(x);
-  return r * FLAT_Z * Math.sqrt(Math.max(0, 1 - (y / (r * FLAT_Y)) ** 2));
-};
-
-// A soft fade along a cone: bright at its tip, or at its base when `reverse`.
-function fadeTexture(reverse = false) {
+// The ship's name along its flanks, painted from the page's own font and wrapped round the hull.
+function buildName() {
   const canvas = document.createElement('canvas');
-  canvas.width = 4;
-  canvas.height = 64;
-  const context = canvas.getContext('2d');
-  const gradient = context.createLinearGradient(0, 0, 0, 64);
-  gradient.addColorStop(0, reverse ? '#000' : '#fff');
-  gradient.addColorStop(1, reverse ? '#fff' : '#000');
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, 4, 64);
-  return new THREE.CanvasTexture(canvas);
-}
-
-// Same layout on every visit: a tiny seeded random for the deck clutter.
-function seeded(seed) {
-  return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-}
-
-// The Trash Panda: Bandit's mothership. A raccoon-faced bridge, a turning habitat ring, a ringed tail
-// boom, a radar dish, swept wings with engine pods and a hangar that beams scrap up out of space.
-function buildMothership(textures) {
-  const hull = mat(0xe6e4ec, { roughness: 0.32, metalness: 0.12 });
-  const hullDark = mat(0x262f66, { roughness: 0.4, metalness: 0.25 });
-  const panel = mat(0xb9bdd8, { roughness: 0.45, metalness: 0.2 });
-  const fur = mat(0x918da8, { roughness: 0.8, metalness: 0 });
-  const furDark = mat(0x4b4766, { roughness: 0.85, metalness: 0 });
-  const mask = mat(0x25223c, { roughness: 0.45, metalness: 0.2 });
-  const white = mat(0xeeebf3, { roughness: 0.7, metalness: 0 });
-  const madder = mat(0xc8382b, { roughness: 0.4, metalness: 0.05 });
-  const sphere = new THREE.SphereGeometry(1, 32, 20);
-  const halo = (color, size) => {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: textures.glow(color), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    sprite.scale.setScalar(size);
-    return sprite;
+  canvas.width = 2048; canvas.height = 256;
+  const context = canvas.getContext('2d'), map = new THREE.CanvasTexture(canvas);
+  const paint = () => {
+    context.clearRect(0, 0, 2048, 256);
+    context.font = 'expanded 800 190px "Mona Sans Variable", sans-serif';
+    context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillStyle = '#262f66';
+    const wide = context.measureText('TRASH PANDA').width, fit = Math.min(1, 1990 / wide);
+    context.setTransform(fit, 0, 0, fit, 1024, 134);
+    context.fillText('TRASH PANDA', 0, 0);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    map.needsUpdate = true;
   };
-
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-
-  // Hull with madder bands, panel seams, a raised top deck and a keel
-  const shell = new THREE.Group();
-  shell.scale.set(1, FLAT_Y, FLAT_Z);
-  body.add(shell);
-  add(shell, new THREE.LatheGeometry(HULL.map(([r, a]) => new THREE.Vector2(r, a)), 64), hull, { r: [0, 0, -Math.PI / 2] });
-  [[-2.3, 0.08], [-3.0, 0.06], [2.0, 0.06]].forEach(([x, tube]) => add(shell, new THREE.TorusGeometry(radiusAt(x) + 0.02, tube, 10, 64), madder, { p: [x, 0, 0], r: [0, Math.PI / 2, 0] }));
-  [-1.4, -0.5, 1.2, 2.7].forEach(x => add(shell, new THREE.TorusGeometry(radiusAt(x) + 0.004, 0.014, 6, 64), hullDark, { p: [x, 0, 0], r: [0, Math.PI / 2, 0] }));
-  const deckY = topAt(-0.8) - 0.02;
-  add(body, new RoundedBoxGeometry(3.6, 0.16, 1.9, 3, 0.07), panel, { p: [-0.8, deckY, 0] });
-  [-1, 1].forEach(side => add(body, new THREE.BoxGeometry(3.3, 0.05, 0.08), madder, { p: [-0.8, deckY + 0.08, side * 0.82] }));
-  add(body, new RoundedBoxGeometry(2.8, 0.2, 1.7, 3, 0.08), hullDark, { p: [-0.3, -topAt(-0.3) + 0.04, 0] });
-  const random = seeded(7);
-  for (let i = 0; i < 12; i++) {
-    const [w, h, d] = [0.12 + random() * 0.26, 0.05 + random() * 0.1, 0.1 + random() * 0.22];
-    add(body, new THREE.BoxGeometry(w, h, d), i % 3 ? panel : hullDark, { p: [-1.6 + random() * 2.3, deckY + 0.08 + h / 2, (random() - 0.5) * 1.2] });
-  }
-
-  // Radar dish on a mast at the back of the deck
-  const radar = new THREE.Group();
-  radar.position.set(-2.25, deckY + 0.5, 0);
-  add(body, new THREE.CylinderGeometry(0.04, 0.06, 0.46, 10), hullDark, { p: [-2.25, deckY + 0.3, 0] });
-  add(radar, new THREE.SphereGeometry(0.4, 24, 8, 0, Math.PI * 2, 0, 0.95), new THREE.MeshStandardMaterial({ color: 0xe6e4ec, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide }), { r: [0, 0, -Math.PI / 2 - 0.35] });
-  add(radar, new THREE.CylinderGeometry(0.015, 0.015, 0.34, 6), madder, { p: [0.17, 0.06, 0], r: [0, 0, Math.PI / 2 - 0.35] });
-  body.add(radar);
-
-  // Chase lights running down both deck edges
-  const chaseCount = 11;
-  const chase = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshBasicMaterial({ toneMapped: false }), chaseCount * 2);
-  const place = new THREE.Matrix4();
-  for (let i = 0; i < chaseCount; i++) {
-    [-1, 1].forEach((side, s) => {
-      place.makeTranslation(0.9 - i * 0.34, deckY + 0.04, side * 0.97);
-      chase.setMatrixAt(i * 2 + s, place);
-      chase.setColorAt(i * 2 + s, new THREE.Color(0x5a2a30));
-    });
-  }
-  body.add(chase);
-
-  // Windows: rows of lit ports along both flanks, a few of them warm
-  const ports = [];
-  for (let x = -2.5; x <= 2.3; x += 0.3) {
-    for (const y of [0.1, -0.2]) {
-      for (const side of [-1, 1]) if (random() > 0.12) ports.push([x, y, side]);
-    }
-  }
-  const windows = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.075, 0.04), new THREE.MeshBasicMaterial({ toneMapped: false }), ports.length);
-  const cyanPort = new THREE.Color(0xffd49a);
-  const warmPort = new THREE.Color(0xffefd2);
-  const dimPort = new THREE.Color(0x3a4378);
-  ports.forEach(([x, y, side], i) => {
-    place.makeRotationX(side * y * 0.8).setPosition(x, y, side * (sideAt(x, y) + 0.012));
-    windows.setMatrixAt(i, place);
-    windows.setColorAt(i, random() < 0.16 ? warmPort : cyanPort);
-  });
-  body.add(windows);
-
-  // A habitat ring on four spokes, ringed with lit windows; it turns slowly
-  const ring = new THREE.Group();
-  ring.position.x = 0.35;
-  add(ring, new THREE.TorusGeometry(2.3, 0.13, 14, 96), hullDark, { r: [0, Math.PI / 2, 0] });
-  add(ring, new THREE.TorusGeometry(2.3, 0.05, 8, 96), madder, { p: [0.13, 0, 0], r: [0, Math.PI / 2, 0] });
-  add(ring, new THREE.TorusGeometry(2.43, 0.025, 6, 96), glow(0xb9cbff), { r: [0, Math.PI / 2, 0] });
-  for (let i = 0; i < 4; i++) {
-    const spoke = new THREE.Group();
-    spoke.rotation.x = Math.PI / 4 + (i * Math.PI) / 2;
-    add(spoke, new THREE.CylinderGeometry(0.06, 0.06, 1.1, 10), panel, { p: [0, 1.75, 0] });
-    add(spoke, new THREE.BoxGeometry(0.32, 0.22, 0.26), hullDark, { p: [0, 2.3, 0] });
-    ring.add(spoke);
-  }
-  body.add(ring);
-
-  // Hangar bay under the keel, its tractor beam, and scrap on its way up
-  const bayY = -topAt(-0.3) - 0.08;
-  add(body, new THREE.BoxGeometry(1.7, 0.05, 0.7), glow(0xcfdcff), { p: [-0.3, bayY, 0] });
-  const beam = add(body, new THREE.ConeGeometry(1.3, 2.2, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0xa9bdff, alphaMap: textures.fade, transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }), { p: [-0.3, bayY - 1.1, 0] });
-  const nutGeometry = new THREE.TorusGeometry(0.11, 0.045, 6, 6);
-  const nutMaterial = mat(0xffd49a, { roughness: 0.25, metalness: 0.5, emissive: 0xe0a050, emissiveIntensity: 0.5 });
-  const scrap = Array.from({ length: 7 }, (_, i) => ({ mesh: add(body, nutGeometry, nutMaterial), phase: i / 7, angle: i * 2.4 }));
-  const bayLight = new THREE.PointLight(0xa9bdff, 10, 6, 1.6);
-  bayLight.position.set(-0.3, bayY - 0.6, 0);
-  body.add(bayLight);
-
-  // Bridge: a raccoon head with ears, a mask visor, blinking eyes, a snout and two antennae
-  const bridge = new THREE.Group();
-  bridge.position.set(1.45, topAt(1.45) + 0.28, 0);
-  body.add(bridge);
-  add(bridge, sphere, fur, { s: [0.95, 0.66, 0.85] });
-  const eyes = [];
-  const beacons = [];
-  [-1, 1].forEach(side => {
-    const ear = new THREE.Group();
-    ear.position.set(-0.15, 0.55, side * 0.5);
-    ear.rotation.x = side * 0.4;
-    add(ear, new THREE.ConeGeometry(0.27, 0.62, 18), furDark);
-    add(ear, new THREE.ConeGeometry(0.16, 0.4, 14), mask, { p: [0.1, -0.05, 0] });
-    bridge.add(ear);
-    add(bridge, sphere, white, { p: [0.62, 0.36, side * 0.34], r: [side * 0.3, 0, 0], s: [0.3, 0.1, 0.14] });
-    eyes.push(add(bridge, sphere, glow(0xffe3b0), { p: [0.98, 0.12, side * 0.29], s: [0.09, 0.12, 0.12] }));
-    const antenna = new THREE.Group();
-    antenna.position.set(-0.55, 0.35, side * 0.22);
-    antenna.rotation.z = 0.55;
-    add(antenna, new THREE.CylinderGeometry(0.014, 0.02, 0.85, 6), hullDark, { p: [0, 0.42, 0] });
-    const tip = halo(side < 0 ? 'rgba(240,86,58,1)' : 'rgba(255,212,154,1)', 0.45);
-    tip.position.y = 0.86;
-    antenna.add(tip);
-    beacons.push(tip);
-    bridge.add(antenna);
-  });
-  add(bridge, sphere, mask, { p: [0.52, 0.12, 0], s: [0.5, 0.22, 0.8] });
-  add(bridge, sphere, white, { p: [0.66, -0.17, 0], s: [0.4, 0.24, 0.38] });
-  add(bridge, sphere, mask, { p: [1.04, -0.1, 0], s: [0.1, 0.08, 0.1] });
-
-  // Ringed tail boom curling up off the stern, with a beacon on the tip
-  const tail = [];
-  let parent = new THREE.Group();
-  parent.position.set(-2.75, topAt(-2.75) * 0.9, 0);
-  body.add(parent);
-  for (let i = 0; i < 7; i++) {
-    const joint = new THREE.Group();
-    if (i) joint.position.x = -0.3;
-    joint.rotation.z = -0.21;
-    const size = 0.3 - i * 0.02;
-    add(joint, sphere, i % 2 ? furDark : fur, { s: [0.2, size, size] });
-    parent.add(joint);
-    tail.push(joint);
-    parent = joint;
-  }
-  add(parent, sphere, mask, { p: [-0.2, 0, 0], s: [0.14, 0.12, 0.12] });
-  const tailBeacon = halo('rgba(255,194,122,1)', 0.9);
-  tailBeacon.position.set(-0.32, 0, 0);
-  parent.add(tailBeacon);
-
-  // Engines: a nozzle, a flickering flame, a halo and a long exhaust trail each
-  const flames = [];
-  const halos = [];
-  const trails = [];
-  const engine = (group, x, y, z, size) => {
-    const unit = new THREE.Group();
-    unit.position.set(x, y, z);
-    unit.scale.setScalar(size);
-    add(unit, new THREE.CylinderGeometry(0.4, 0.5, 0.62, 28), hullDark, { r: [0, 0, Math.PI / 2] });
-    add(unit, new THREE.TorusGeometry(0.42, 0.06, 10, 32), madder, { p: [-0.3, 0, 0], r: [0, Math.PI / 2, 0] });
-    const flame = new THREE.Group();
-    flame.position.x = -0.32;
-    add(flame, new THREE.ConeGeometry(0.33, 1.5, 24), glow(0xf27a5c), { p: [-0.75, 0, 0], r: [0, 0, Math.PI / 2] });
-    add(flame, new THREE.ConeGeometry(0.17, 0.85, 18), glow(0xfff0d2), { p: [-0.42, 0, 0], r: [0, 0, Math.PI / 2] });
-    unit.add(flame);
-    flames.push(flame);
-    const trail = new THREE.Group();
-    trail.position.x = -0.4;
-    add(trail, new THREE.ConeGeometry(0.42, 4.5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xf5a08a, alphaMap: textures.fadeBase, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }), { p: [-2.25, 0, 0], r: [0, 0, Math.PI / 2] });
-    unit.add(trail);
-    trails.push(trail);
-    const glowSprite = halo('rgba(245,150,120,1)', 1.9);
-    glowSprite.position.x = -0.5;
-    unit.add(glowSprite);
-    halos.push(glowSprite);
-    group.add(unit);
-  };
-
-  // Swept wings with engine pods and blinking navigation lights
-  const wingShape = new THREE.Shape([[-0.5, 0], [-2.7, 0], [-3.2, 1.45], [-2.45, 1.45]].map(([x, y]) => new THREE.Vector2(x, y)));
-  const wingGeometry = new THREE.ExtrudeGeometry(wingShape, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 });
-  const navLights = [];
-  [-1, 1].forEach(side => {
-    const wing = new THREE.Group();
-    wing.position.set(0, -0.1, side * sideAt(-1.5, -0.1) * 0.92);
-    wing.scale.z = side;
-    wing.rotation.x = side * -0.1;
-    add(wing, wingGeometry, hull, { p: [0, 0.04, 0], r: [Math.PI / 2, 0, 0] });
-    add(wing, new THREE.BoxGeometry(2.0, 0.05, 0.07), madder, { p: [-1.6, 0.07, 0.25] });
-    add(wing, new THREE.CylinderGeometry(0.22, 0.24, 1.3, 20), hullDark, { p: [-2.75, 0, 1.55], r: [0, 0, Math.PI / 2] });
-    add(wing, new THREE.SphereGeometry(0.22, 20, 14), panel, { p: [-2.1, 0, 1.55], s: [1.3, 1, 1] });
-    engine(wing, -3.45, 0, 1.55, 0.5);
-    const light = halo(side < 0 ? 'rgba(240,86,58,1)' : 'rgba(169,216,234,1)', 0.8);
-    light.position.set(-1.85, 0, 1.55);
-    wing.add(light);
-    navLights.push(light);
-    body.add(wing);
-  });
-  [[-3.3, 0, 0, 1], [-3.05, -0.2, -0.75, 0.7], [-3.05, -0.2, 0.75, 0.7]].forEach(([x, y, z, size]) => engine(body, x, y, z, size));
-  const sternLight = new THREE.PointLight(0xf5a08a, 12, 6, 1.6);
-  sternLight.position.set(-4, 0.3, 0);
-  body.add(sternLight);
-
-  return {
-    root, body, ring, radar, chase, chaseCount, windows, ports: { count: ports.length, cyan: cyanPort, warm: warmPort, dim: dimPort },
-    beam, bayY, scrap, eyes, beacons, tail, tailBeacon, navLights, flames, halos, trails,
-  };
-}
-
-// One of Bandit's escort shuttles: a little cream rocket, nose along +z so lookAt() steers it.
-function buildShuttle(textures) {
+  document.fonts.load('expanded 800 190px "Mona Sans Variable"').catch(() => {}).then(paint);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const material = new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const group = new THREE.Group();
-  const model = new THREE.Group();
-  group.add(model);
-  const hull = mat(0xf3f0e8, { roughness: 0.3, metalness: 0.35 });
-  const madder = mat(0xc8382b, { roughness: 0.4 });
-  const profile = [[0, -0.62], [0.17, -0.56], [0.23, -0.2], [0.21, 0.22], [0.11, 0.55], [0, 0.66]].map(([x, y]) => new THREE.Vector2(x, y));
-  add(model, new THREE.LatheGeometry(profile, 24), hull, { r: [Math.PI / 2, 0, 0] });
-  add(model, new THREE.TorusGeometry(0.22, 0.03, 8, 24), madder, { p: [0, 0, 0.05] });
-  for (let i = 0; i < 3; i++) {
-    const angle = Math.PI / 2 + (i * Math.PI * 2) / 3;
-    add(model, new THREE.BoxGeometry(0.22, 0.03, 0.3), madder, { p: [Math.cos(angle) * 0.26, Math.sin(angle) * 0.26, -0.42], r: [0, 0, angle] });
+  for (const side of [-1, 1]) {
+    const patch = new THREE.PlaneGeometry(NAME.long, NAME.long / 8, 8, 6), at = patch.attributes.position, normal = patch.attributes.normal;
+    for (let i = 0; i < at.count; i++) {
+      const angle = NAME.up + at.getY(i) / NAME.radius, y = Math.sin(angle), z = side * Math.cos(angle);
+      at.setXYZ(i, NAME.x + at.getX(i) * side, y * (NAME.radius + 0.012), z * (NAME.radius + 0.012));
+      normal.setXYZ(i, 0, y, z);
+    }
+    const mesh = new THREE.Mesh(patch, material);
+    mesh.receiveShadow = true;
+    group.add(mesh);
   }
-  add(model, new THREE.SphereGeometry(0.12, 16, 10), new THREE.MeshStandardMaterial({ color: 0x7f93d2, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.75 }), { p: [0, 0.15, 0.12] });
-  const flame = new THREE.Group();
-  flame.position.z = -0.62;
-  add(flame, new THREE.ConeGeometry(0.11, 0.5, 12), glow(0xf27a5c), { p: [0, 0, -0.25], r: [-Math.PI / 2, 0, 0] });
-  const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: textures.glow('rgba(245,150,120,1)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  flare.scale.setScalar(0.8);
-  flame.add(flare);
-  model.add(flame);
-  return { group, model, flame };
+  return group;
 }
 
-// Speed streaks rushing past behind (and a few in front of) the ship, fading from head to tail.
-function buildStreaks(count) {
-  const positions = new Float32Array(count * 6);
-  const colors = new Float32Array(count * 6);
-  const streaks = Array.from({ length: count }, (_, i) => {
-    const front = Math.random() < 0.12;
-    const streak = { x: rand(-24, 24), y: rand(-9, 9), z: front ? rand(3.5, 7) : rand(-24, -4), length: rand(0.6, 2.6), pace: rand(0.6, 1.4) };
-    const tint = (front ? 0.35 : 0.9) * (0.4 + Math.random() * 0.6);
-    colors.set([0, 0, 0, 0.78 * tint, 0.84 * tint, tint], i * 6);
-    return streak;
-  });
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  lines.frustumCulled = false;
-  const update = (dt, speed, stretch) => {
-    streaks.forEach((streak, i) => {
-      streak.x += speed * streak.pace * dt;
-      if (streak.x - streak.length * stretch > 24) streak.x = -24;
-      positions.set([streak.x - streak.length * stretch, streak.y, streak.z, streak.x, streak.y, streak.z], i * 6);
-    });
-    geometry.attributes.position.needsUpdate = true;
-  };
-  return { lines, update };
+// Puts the tail on a chain of joints. Its geometry runs straight up from the first.
+function buildTail(geometry, material) {
+  const { length, joints } = TAIL, segment = length / joints, along = geometry.attributes.position, index = new Uint16Array(along.count * 4), weight = new Float32Array(along.count * 4);
+  for (let i = 0; i < along.count; i++) {
+    const at = clamp(along.getY(i) / segment - 0.5, 0, joints - 1.001), joint = Math.floor(at);
+    index.set([joint, joint + 1, 0, 0], i * 4);
+    weight.set([1 - (at - joint), at - joint, 0, 0], i * 4);
+  }
+  geometry.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4));
+  geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4));
+  const bones = Array.from({ length: joints }, (_, i) => { const bone = new THREE.Bone(); bone.position.y = i ? segment : 0; return bone; });
+  bones.forEach((bone, i) => { if (i) bones[i - 1].add(bone); });
+  const mesh = new THREE.SkinnedMesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.add(bones[0]);
+  mesh.bind(new THREE.Skeleton(bones));
+  return { mesh, bones, tip: bones.at(-1), segment };
 }
 
-const YAW = Math.PI + 0.45;
+const YAW = PI + 0.8;
 
 // A self-contained scene for the mothership band. It reads where its host sits on screen, so the ship
 // glides across as the page scrolls past, and writes live telemetry into the given elements.
-export function createMothership(host, { onSpeed, onScrap } = {}) {
-  const stage = createStage(host, { maxPixelRatio: 1.5, reflections: true });
+export async function createMothership(host, { onSpeed, onScrap } = {}) {
+  const stage = createStage(host, { reflections: true, lights: false });
   if (!stage) return null;
   const { renderer, scene, dispose } = stage;
-  const glowCache = new Map();
-  const textures = {
-    fade: fadeTexture(),
-    fadeBase: fadeTexture(true),
-    glow: color => {
-      if (!glowCache.has(color)) glowCache.set(color, glowTexture(color, color.replace(/[\d.]+\)$/, '0)')));
-      return glowCache.get(color);
-    },
+  const software = drawnInSoftware(renderer) && !/quality=high/.test(window.location.search), small = Math.min(window.innerWidth, window.innerHeight) < 700;
+  let files;
+  try { files = await Promise.all([loadBuffer(banditUrl), loadBuffer(shadingUrl).catch(() => null)]); } catch (error) { dispose(); throw error; }
+  const [banditFile, shading] = files;
+
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1;
+  renderer.shadowMap.enabled = !software;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  scene.environmentIntensity = 0.3;
+  scene.add(new THREE.HemisphereLight(0xb9c7f8, 0x6f6796, 0.95));
+  const key = new THREE.DirectionalLight(0xfff0e2, 2.35), back = new THREE.DirectionalLight(0x93a8ff, 3), warm = new THREE.DirectionalLight(0xf2a78f, 0.9);
+  back.position.set(5, 3, -8);
+  warm.position.set(3, -4, 6);
+  key.castShadow = !software;
+  key.shadow.mapSize.setScalar(small ? 1024 : 2048);
+  Object.assign(key.shadow.camera, { left: -4.4, right: 4.4, top: 3.6, bottom: -3.6, near: 1, far: 22 });
+  Object.assign(key.shadow, { bias: -0.0006, normalBias: 0.025, radius: 4 });
+  scene.add(key, key.target, back, warm);
+
+  /* ───────── The ship ───────── */
+  const time = { value: 0 }, thrust = { value: 0 };
+  const rim = { value: new THREE.Color(0x9fb4ee).multiplyScalar(0.3) }, paint = vinyl(rim), models = buildShip();
+  // Baked shading: a vertex count per part, then one byte per vertex. It is ignored if the model has changed since.
+  const names = Object.keys(models), counts = shading ? new Uint32Array(shading.slice(0, names.length * 4)) : [];
+  if (shading && names.every((name, i) => counts[i] === models[name].attributes.position.count)) {
+    const shades = new Uint8Array(shading, names.length * 4);
+    let offset = 0;
+    names.forEach((name, i) => { const finish = models[name].attributes.aFinish; for (let v = 0; v < counts[i]; v++) finish.setY(v, shades[offset + v] / 255); offset += counts[i]; });
+  }
+  const ship = new THREE.Group(), body = new THREE.Group(), solid = (geometry, parent, material = paint) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
   };
+  scene.add(ship);
+  ship.add(body);
+  solid(models.hull, body);
+  body.add(buildName());
+  const ring = solid(models.ring, body);
+  ring.position.x = RING_X;
+  const { geometry: pane, places } = buildWindows(), windows = new THREE.InstancedMesh(pane, paint, places.length), spot = new THREE.Object3D(), tint = new THREE.Color();
+  places.forEach(({ at, turn, color }, i) => { spot.position.set(...at); spot.rotation.x = turn; spot.updateMatrix(); windows.setMatrixAt(i, spot.matrix); windows.setColorAt(i, tint.set(color)); });
+  windows.frustumCulled = false;
+  ring.add(windows);
+  const dish = new THREE.Group();
+  dish.position.set(0.24, 1.52, 0);
+  solid(models.dish, dish).rotation.z = -0.85;
+  body.add(dish);
+  const tail = buildTail(models.tail, paint);
+  tail.mesh.castShadow = tail.mesh.receiveShadow = true;
+  tail.mesh.position.set(TAIL.x, TAIL.y, 0);
+  body.add(tail.mesh);
+
+  // The bridge is Bandit's own helmet, grown to fit, with Bandit inside at the controls.
+  const parts = readBandit(banditFile), marked = vinyl(rim, { marked: true });
+  const bridge = new THREE.Group();
+  bridge.position.set(BRIDGE.x, BRIDGE.y, 0);
+  bridge.rotation.y = PI / 2;
+  bridge.scale.setScalar(BRIDGE.size);
+  body.add(bridge);
+  solid(parts.helmet, bridge, marked).position.y = -BRIDGE.middle;
+  bridge.add(new THREE.Mesh(new THREE.SphereGeometry(0.7, 40, 28), new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { uTime: time }, vertexShader: 'varying vec3 vAt; void main() { vAt = position / 0.7; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: CABIN })));
+  const glass = new THREE.Mesh(new THREE.SphereGeometry(0.738, 48, 32, 0, PI, 0.7, 1.75), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.07, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.3 }));
+  glass.renderOrder = 6;
+  bridge.add(glass);
+  const pilot = createBandit(parts);
+  // Only what shows above the console is drawn.
+  pilot.root.traverse(object => { if (object.geometry === parts.leg || object.geometry === parts.tail) object.visible = false; });
+  // Mirrored, so the arm that waves is on the side the visitor sees.
+  pilot.root.scale.set(-0.7, 0.7, 0.7);
+  pilot.root.position.set(BRIDGE.x + 0.36, BRIDGE.y - 0.1 - 1.81 * 0.7, 0);
+  pilot.root.rotation.y = PI / 2;
+  body.add(pilot.root);
+
+  /* ───────── Light and exhaust ───────── */
+  const glows = new Map(), halo = (color, size, parent, x, y, z) => {
+    if (!glows.has(color)) glows.set(color, glowTexture(color, color.replace(/[\d.]+\)$/, '0)'), 128));
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glows.get(color), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sprite.scale.setScalar(size);
+    sprite.position.set(x, y, z);
+    parent.add(sprite);
+    return sprite;
+  };
+  const plumeMaterial = additive(PLUME, { uTime: time, uThrust: thrust, uCore: { value: new THREE.Color(0xfff3dc) }, uEdge: { value: new THREE.Color(0xf0664a) } });
+  // Swells just past the bell and closes to a soft tip, along -x. Its v runs from the bell to the tip.
+  const plumeGeometry = (() => {
+    const geometry = new THREE.LatheGeometry(Array.from({ length: 33 }, (_, i) => { const t = i / 32; return new THREE.Vector2(0.38 * (1 + 0.5 * t) * (1 - t) ** 0.55 + 0.0005, t); }), 36);
+    const uv = geometry.attributes.uv, at = geometry.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, at.getY(i));
+    return geometry.rotateZ(PI / 2);
+  })();
+  const engines = ENGINES.map(([x, y, z, size]) => {
+    const plume = new THREE.Mesh(plumeGeometry, plumeMaterial);
+    plume.position.set(x - 0.22 * size, y, z);
+    body.add(plume);
+    return { plume, size, flare: halo('rgba(255,170,135,1)', 1.7 * size, body, x - 0.42 * size, y, z) };
+  });
+  const beamGeometry = new THREE.CylinderGeometry(0.44, 1.15, 2.3, 48, 24, true);
+  const beam = new THREE.Mesh(beamGeometry, additive(BEAM, { uTime: time, uTint: { value: new THREE.Color(0xaec3ff) } }));
+  beam.position.set(HANGAR.x, HANGAR.y - 1.15, 0);
+  body.add(beam);
+  const hangarLight = new THREE.PointLight(0xaec3ff, 7, 4, 1.7), sternLight = new THREE.PointLight(0xf5a08a, 9, 5, 1.7);
+  hangarLight.position.set(HANGAR.x, HANGAR.y - 0.7, 0);
+  sternLight.position.set(-4.4, 0.5, 0);
+  body.add(hangarLight, sternLight);
+  const beacons = [halo('rgba(240,86,58,1)', 0.7, body, -2.6, 0.56, -2.2), halo('rgba(159,208,255,1)', 0.7, body, -2.6, 0.56, 2.2), halo('rgba(255,120,90,1)', 0.5, dish, 0.16, 0.14, 0)];
+  const tailLight = halo('rgba(255,194,122,1)', 0.8, tail.tip, 0, tail.segment + 0.03, 0);
+  halo('rgba(255,226,180,1)', 0.95, body, 2.66, -0.91, -0.33);
+  halo('rgba(255,226,180,1)', 0.95, body, 2.66, -0.91, 0.33);
+
+  // Scrap on its way up, and two shuttles bringing more.
+  const kinds = buildScrap(), glowing = vinyl({ value: new THREE.Color(0xaec3ff).multiplyScalar(0.55) });
+  const scrap = Array.from({ length: 8 }, (_, i) => ({ mesh: solid(kinds[i % kinds.length], body, glowing), phase: i / 8, angle: i * 2.4 }));
+  scrap.forEach(({ mesh }) => { mesh.castShadow = false; });
+  const shuttleGeometry = buildShuttle();
+  const fleet = [{ rx: 5.7, rz: 3.5, y: 0.5, pace: 0.34, phase: 0.4 }, { rx: 5, rz: 3.1, y: -1.15, pace: -0.43, phase: 2.7 }].map(route => {
+    const group = new THREE.Group(), model = new THREE.Group(), plume = new THREE.Mesh(plumeGeometry, plumeMaterial);
+    solid(shuttleGeometry, model).castShadow = false;
+    plume.rotation.y = -PI / 2;
+    plume.position.z = -0.58;
+    model.add(plume);
+    const flare = halo('rgba(255,170,135,1)', 0.6, model, 0, 0, -0.68);
+    group.add(model);
+    scene.add(group);
+    return { ...route, group, model, plume, flare };
+  });
+
+  const way = new THREE.Vector3(-1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), YAW);
+  const streaks = buildStreaks(small ? 150 : 230, way);
+  scene.add(streaks.mesh);
+
+  /* ───────── Framing ───────── */
   const camera = new THREE.PerspectiveCamera(30, 2, 0.1, 140);
-  const ship = buildMothership(textures);
-  ship.root.rotation.y = YAW;
-  scene.add(ship.root);
-
-  const fleet = [
-    { ...buildShuttle(textures), rx: 6.2, rz: 3.4, y: 0.7, pace: 0.34, phase: 0 },
-    { ...buildShuttle(textures), rx: 5.4, rz: 3.0, y: -0.9, pace: -0.43, phase: 2.4 },
-  ];
-  fleet.forEach(({ group }) => { group.scale.setScalar(0.9); scene.add(group); });
-
-  const streaks = buildStreaks(200);
-  scene.add(streaks.lines);
-
   let halfWidth = 8;
   const resize = () => {
     const { width, height } = host.getBoundingClientRect();
     if (!width || !height) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    // Pull back until the ship (about 12.8 × 8.3 units with its ring and beam) fits either way. Portrait
-    // screens frame it tighter and let its wingtips and trails leave the edges.
+    streaks.uniforms.uSize.value.set(width, height);
+    // Pull back until the ship fits either way. Portrait screens frame it tighter and let its tail and trails leave the edges.
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const distance = Math.max(4.15 / tan, (camera.aspect < 1 ? 5 : 6.4) / (tan * camera.aspect));
+    const distance = Math.max(3.95 / tan, (camera.aspect < 1 ? 3.7 : 6) / (tan * camera.aspect));
     halfWidth = distance * tan * camera.aspect;
-    camera.position.set(0, distance * 0.26, distance);
-    camera.lookAt(0, 0.35, 0);
+    camera.position.set(0, distance * 0.24, distance);
+    camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
   };
   const observer = new ResizeObserver(resize);
   observer.observe(host);
   resize();
 
-  const pointer = { x: 0, y: 0 };
-  const look = { x: 0, y: 0 };
+  const pointer = { x: 0, y: 0 }, lean = { x: 0, y: 0 };
   const onPointer = event => { pointer.x = event.clientX / window.innerWidth - 0.5; pointer.y = event.clientY / window.innerHeight - 0.5; };
   window.addEventListener('pointermove', onPointer, { passive: true });
 
-  const reduced = prefersReducedMotion();
-  const ahead = new THREE.Vector3();
-  const chaseColor = new THREE.Color();
-  const chaseDim = new THREE.Color(0x5a2a30);
-  const chaseLit = new THREE.Color(0xffd49a);
-  let progress = null;
-  let velocity = 0;
-  let hauled = 4212;
-  let nextTwinkle = 0;
-  let nextBlink = 2.5;
-  let nextReadout = 0;
+  const reduced = prefersReducedMotion(), ahead = new THREE.Vector3(), glance = { x: 0, y: 0 };
+  let progress = null, velocity = 0, hauled = 4212, nextReadout = 0;
 
   const frame = (dt, t) => {
     // How far the band has travelled through the viewport sets how far along its flyby the ship is.
     const rect = host.getBoundingClientRect();
-    const target = reduced ? 0.5 : THREE.MathUtils.clamp((window.innerHeight - rect.top) / (window.innerHeight + rect.height), 0, 1);
+    const target = reduced ? 0.5 : clamp((window.innerHeight - rect.top) / (window.innerHeight + rect.height), 0, 1);
     progress = progress === null || !dt ? target : progress + (target - progress) * Math.min(1, dt * 2.5);
-    const turn = 1 - Math.pow(0.96, dt * 60);
-    look.x += (pointer.x - look.x) * turn;
-    look.y += (pointer.y - look.y) * turn;
+    const ease = 1 - Math.exp(-2.4 * dt);
+    lean.x += (pointer.x - lean.x) * ease;
+    lean.y += (pointer.y - lean.y) * ease;
 
-    const previousX = ship.root.position.x;
+    const previousX = ship.position.x;
     // In from the right and out towards the left. On wide screens it passes a little right of centre,
     // clear of the copy; on portrait screens the copy sits above it, so it passes dead centre.
-    const bias = camera.aspect < 1 ? 0 : 0.3;
-    const x = THREE.MathUtils.lerp(halfWidth * (0.48 + bias), -halfWidth * (0.48 - bias), progress) + Math.sin(t * 0.13) * 0.5;
-    ship.root.position.set(x, Math.sin(t * 0.7) * 0.18, Math.sin(t * 0.11) * 0.5);
+    const upright = camera.aspect < 1, bias = upright ? 0.06 : 0.3, reach = upright ? 0.3 : 0.44;
+    const x = lerp(halfWidth * (reach + bias), -halfWidth * (reach - bias), progress) + Math.sin(t * 0.13) * 0.3;
+    ship.position.set(x, 0.1 + Math.sin(t * 0.7) * 0.14, Math.sin(t * 0.11) * 0.3);
     const vx = dt ? (x - previousX) / dt : 0;
     velocity += (Math.abs(vx) - velocity) * Math.min(1, dt * 3);
-    ship.root.rotation.y = YAW + Math.sin(t * 0.21) * 0.05 + look.x * 0.16 + THREE.MathUtils.clamp(vx * 0.02, -0.12, 0.12);
-    ship.root.rotation.x = look.y * 0.06;
-    ship.body.rotation.x = Math.sin(t * 0.5) * 0.04;
+    ship.rotation.set(lean.y * 0.07, YAW + Math.sin(t * 0.21) * 0.05 + lean.x * 0.2 + clamp(vx * 0.02, -0.12, 0.12), 0);
+    body.rotation.set(Math.sin(t * 0.5) * 0.035, 0, Math.sin(t * 0.37) * 0.02);
+    key.target.position.copy(ship.position);
+    key.position.set(x - 5, 8, 9);
 
     // Ship systems
-    ship.ring.rotation.x = t * 0.22;
-    ship.radar.rotation.y = t * 1.3;
-    const thrust = Math.min(velocity, 4);
-    ship.flames.forEach((flame, i) => flame.scale.set(0.85 + thrust * 0.08 + Math.sin(t * 29 + i * 1.7) * 0.1 + Math.random() * 0.08, 1, 1));
-    ship.trails.forEach((trail, i) => trail.scale.set(0.55 + thrust * 0.22 + Math.sin(t * 7 + i) * 0.04, 1, 1));
-    ship.halos.forEach((sprite, i) => sprite.scale.setScalar(1.9 * (0.92 + Math.sin(t * 23 + i * 2.1) * 0.06)));
-    ship.tail.forEach((joint, i) => { joint.rotation.y = Math.sin(t * 1.3 - i * 0.6) * 0.09; });
-    ship.navLights.forEach((light, i) => { light.visible = (t + i * 0.8) % 1.6 < 0.14; });
-    ship.beacons.forEach((tip, i) => { tip.material.opacity = (t + i * 0.5) % 1.2 < 0.15 ? 1 : 0.2; });
-    ship.tailBeacon.material.opacity = (t % 2.2) < 0.2 ? 1 : 0.25;
-    ship.beam.material.opacity = 0.12 + Math.sin(t * 1.7) * 0.04;
-    if (t > nextBlink) nextBlink = t + 2.6 + Math.random() * 3;
-    const blink = nextBlink - t < 0.12 ? 0.15 : 1;
-    ship.eyes.forEach(eye => { eye.scale.y += (0.12 * blink - eye.scale.y) * 0.5; });
-    for (let i = 0; i < ship.chaseCount; i++) {
-      const glowAt = Math.max(0, 1 - (((i / ship.chaseCount - t * 0.7) % 1) + 1) % 1 * 5);
-      const color = chaseColor.lerpColors(chaseDim, chaseLit, glowAt);
-      ship.chase.setColorAt(i * 2, color);
-      ship.chase.setColorAt(i * 2 + 1, color);
-    }
-    ship.chase.instanceColor.needsUpdate = true;
-    if (t > nextTwinkle) {
-      nextTwinkle = t + 0.25 + Math.random() * 0.4;
-      const { count, cyan, warm, dim } = ship.ports;
-      const roll = Math.random();
-      ship.windows.setColorAt((Math.random() * count) | 0, roll < 0.3 ? dim : roll < 0.45 ? warm : cyan);
-      ship.windows.instanceColor.needsUpdate = true;
-    }
+    time.value = t;
+    ring.rotation.x = t * 0.16;
+    dish.rotation.y = Math.sin(t * 0.45) * 1.9 - 0.4;
+    thrust.value = Math.min(velocity / 3, 1);
+    engines.forEach(({ plume, size, flare }, i) => {
+      const long = (1.9 + thrust.value * 1.2) * (1 + Math.sin(t * 31 + i * 1.7) * 0.025);
+      plume.scale.set(long * size, size, size);
+      flare.scale.setScalar(1.7 * size * (0.94 + Math.sin(t * 23 + i * 2.1) * 0.05));
+    });
+    tail.bones.forEach((bone, i) => { bone.rotation.set(Math.sin(t * 1.15 - i * 0.5) * 0.045 * (0.4 + i * 0.12), 0, i ? 0.13 - i * 0.052 : 0.62); });
+    beacons.forEach((light, i) => { light.material.opacity = (t + i * 0.7) % 1.8 < 0.16 ? 1 : 0.12; });
+    tailLight.material.opacity = 0.45 + 0.35 * Math.sin(t * 2.2);
+    // Bandit steers, looks where the pointer is, and waves now and then.
+    glance.x = clamp(0.35 + lean.x * 0.9, -0.8, 0.8);
+    glance.y = clamp(lean.y * 0.8, -0.5, 0.5);
+    pilot.update(dt, t, { look: glance, wave: reduced || t % 9 < 2.6 ? 1 : 0 });
 
     // Scrap rises up the tractor beam, spinning, and is counted as it reaches the hangar.
-    const bottom = ship.bayY - 2.2;
-    ship.scrap.forEach(piece => {
-      const before = piece.rise ?? piece.phase;
-      piece.rise = (piece.phase + t * 0.16) % 1;
-      if (dt && piece.rise < before) hauled += 1;
-      const spread = 1.2 * (1 - piece.rise) * 0.45;
-      piece.mesh.position.set(-0.3 + Math.cos(piece.angle + t * 0.8) * spread, bottom + piece.rise * 2.15, Math.sin(piece.angle + t * 0.8) * spread);
-      piece.mesh.rotation.set(t * 2 + piece.angle, t * 1.4, 0);
-      piece.mesh.scale.setScalar(Math.min(1, piece.rise * 8, (1 - piece.rise) * 6));
+    scrap.forEach((piece, i) => {
+      const before = piece.rise ?? piece.phase, rise = (piece.phase + t * 0.13) % 1, spread = 0.72 * (1 - rise) ** 1.2;
+      if (dt && rise < before) hauled += 1;
+      piece.rise = rise;
+      piece.mesh.position.set(HANGAR.x + Math.cos(piece.angle + t * 0.7) * spread, HANGAR.y - 2.25 * (1 - rise), Math.sin(piece.angle + t * 0.7) * spread);
+      piece.mesh.rotation.set(t * 1.3 + piece.angle, t * 0.9 + i, 0);
+      piece.mesh.scale.setScalar(1.25 * Math.min(1, rise * 7, (1 - rise) * 7));
     });
 
     // Escort shuttles loop around the mothership, passing in front of it and behind it.
-    fleet.forEach(shuttle => {
-      const angle = t * shuttle.pace + shuttle.phase;
-      const orbit = a => ahead.set(Math.cos(a) * shuttle.rx, Math.sin(a * 2) * 0.45 + shuttle.y, Math.sin(a) * shuttle.rz).add(ship.root.position);
+    fleet.forEach((shuttle, i) => {
+      const orbit = a => ahead.set(Math.cos(a) * shuttle.rx, Math.sin(a * 2) * 0.4 + shuttle.y, Math.sin(a) * shuttle.rz).add(ship.position), angle = t * shuttle.pace + shuttle.phase;
       shuttle.group.position.copy(orbit(angle));
       shuttle.group.lookAt(orbit(angle + Math.sign(shuttle.pace) * 0.05));
-      shuttle.model.rotation.z = -Math.sign(shuttle.pace) * 0.55;
-      shuttle.flame.scale.set(1, 1, 0.8 + Math.random() * 0.4);
+      shuttle.model.rotation.z = -Math.sign(shuttle.pace) * 0.5;
+      shuttle.plume.scale.set(0.85 + Math.sin(t * 33 + i) * 0.05, 0.26, 0.26);
     });
 
-    // The universe slides past: streaks speed up while the ship is moving.
-    streaks.update(dt, 7 + thrust * 5, 1 + thrust * 0.5);
+    // The universe slides past: the dust runs faster and longer while the ship is moving.
+    streaks.uniforms.uShift.value += dt * (7 + thrust.value * 12);
+    streaks.uniforms.uStretch.value = 1 + thrust.value * 1.4;
 
-    if (t > nextReadout) {
+    if (t >= nextReadout) {
       nextReadout = t + 0.12;
-      onSpeed?.(`${(0.42 + thrust * 0.09 + Math.sin(t * 0.9) * 0.005).toFixed(2)}c`);
+      onSpeed?.(`${(0.42 + thrust.value * 0.36 + Math.sin(t * 0.9) * 0.005).toFixed(2)}c`);
       onScrap?.(hauled.toLocaleString('en'));
     }
     renderer.render(scene, camera);
@@ -487,14 +401,13 @@ export function createMothership(host, { onSpeed, onScrap } = {}) {
   });
 
   return {
-    ready,
+    ready, frame, ship, camera, renderer,
     dispose() {
       disposed = true;
       stop();
       observer.disconnect();
       window.removeEventListener('pointermove', onPointer);
-      textures.fade.dispose();
-      textures.fadeBase.dispose();
+      pilot.dispose();
       dispose();
     },
   };

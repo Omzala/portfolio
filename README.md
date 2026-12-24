@@ -1,6 +1,6 @@
 # Om Zala — Portfolio
 
-A portfolio that is one continuous 3D trip: it lifts off from the white salt desert of Kutch at moonrise, shows the work in orbit over the lights of India, and lands back on the salt at sunrise. Built with React, Vite, Three.js and Framer Motion.
+A portfolio that is one continuous 3D trip: it lifts off from the white salt desert of Kutch at moonrise, shows the work in orbit over the lights of India, comes home in one long zoom from the whole Earth down to Vadodara, and lands back on the salt at sunrise. Built with React, Vite, Three.js and Framer Motion.
 
 ## Run locally
 
@@ -30,25 +30,37 @@ Scrolling flies the camera, so every section has a place in the journey:
 - **About**: a short introduction with Vadodara's local time, a log of experience from the resume, an AI avatar powered by Gemini that answers in Om's voice, and the toolbelt: solid 3D tiles with real physics (matter-js) resting on the Kármán line, with a Zero-G switch. The chat includes follow-up context, suggested questions, retry, reset and a resume download. Its transcript scrolls internally and passes scrolling back to the page at either edge.
 - **Work**: a pinned stage in orbit. Each project has its own 3D miniature on a chunk of the desert, built from three props that stand for the project's three features. Pointing at a feature lights up its prop, dragging turns the miniature, and the list of names beside it is an index you can click, filter or walk with the keyboard. On phones the story keeps to the bottom of the screen and the miniature fills the gap above it.
 - **Space Scavenger** (arcade): a 3D Three.js game with a procedural nebula sky and particle effects. Anyone can launch straight away, no name needed. Steer Bandit's fighter with the mouse, touch or arrow keys and chain scrap into combos. Every 25 seconds the flight warps into the next sector, and each one changes the rules: the Asteroid Belt, the Ion Nebula (double scrap, homing ion mines), the Wreckage Field (rings to thread, spinning girders) and the Meteor Storm, then round again, faster. Power-ups switch things up mid-flight (Magnet, Overdrive and Chrono), and near misses, cores and cleared sectors all score. Red warning rings show where each hazard will cross your path, and the frame rate is paced to the screen so the flight stays smooth on integrated graphics and high-refresh displays. After a flight, pilots see where it would place and can claim it under a callsign to join the **Top pilots** leaderboard.
-- **The mothership**: Bandit's Trash Panda cruises past, with the Earth and the Moon behind it.
+- **The mothership**: Bandit's Trash Panda, built around the same helmet Bandit wears, with Bandit waving from the bridge. It cruises past the Earth and the Moon.
+- **The way home**: the whole Earth fills the screen, then India, then Gujarat inside its border, then Vadodara itself with a pin on it, in one even zoom. The city, its landmarks and the names on the way down stay sharp at every height. It ends in the clouds over the city, and Contact opens below them.
 - **Contact**: at sunrise. Copy-to-clipboard email, a WhatsApp CTA for +91 63513 94635, links, and a form that sends messages to omzala635@gmail.com through server-side SMTP.
 - **Footer**: mostly empty on purpose. The camera comes down to the name and Bandit lands in it.
 
-The **altimeter** in the corner is the progress bar and the way back to the top: it reads your height above the desert at real landmarks, from the clouds to the Moon. Across the page: Lenis smooth scrolling, a custom cursor with contextual labels, magnetic buttons and word-by-word heading reveals.
+The **altimeter** in the corner is the progress bar and the way back to the top: it reads your height above the ground at real landmarks, from the clouds to the Moon and down to Vadodara again. On phones it reads out in the header, where it covers nothing. Across the page: even smooth scrolling, a custom cursor with contextual labels, magnetic buttons and word-by-word heading reveals.
 
 ## Colours and type
 
-The palette is moonrise over the salt (periwinkle, rose, white) with the two old dyes of Kutch: indigo for ink and night, madder red for the accent. Page colours are tokens at the top of `src/styles.css`; the sky and lights for each part of the journey are in `src/three/world/palette.js`. Headings and the 3D letters are Rozha One and text is Hind Vadodara, both by the Indian Type Foundry (SIL Open Font License), bundled through Fontsource.
+The palette is moonrise over the salt (periwinkle, rose, white) with the two old dyes of Kutch: indigo for ink and night, madder red for the accent. Page colours are tokens at the top of `src/styles.css`; the sky and lights for each part of the journey are in `src/three/world/palette.js`. Everything is set in Mona Sans (SIL Open Font License, bundled through Fontsource), one variable font used at two widths: wide and heavy for headings, the 3D letters and the solid tiles, regular for text.
 
-## Keeping it smooth
+## Sharp and smooth
 
-- **One canvas** behind the page draws the desert, the Earth, Bandit and the project miniatures. The arcade, the mothership and the toolbelt have their own, and only run while they are on screen.
-- **One frame loop** (`src/lib/ticker.js`) drives them. The world rests during a flight in the arcade and draws at half rate in orbit when nothing is moving.
-- **Render scale adapts.** The world never draws more than about three million pixels, and if frames keep averaging under 48 fps the scenes step down in resolution. A step that doesn't help is undone. Browsers without hardware acceleration get a version without shadows and reflections. The arcade paces itself separately.
-- **Motion lives in shaders.** The crust, clouds, stars and city lights move in the vertex shader; JavaScript only sets a few numbers per frame.
-- **Scrolling is smoothed once**, by Lenis. Scroll-linked motion should read the scroll position directly: a spring on top makes it trail behind the page.
+- **Every scene is drawn at the screen's own resolution**, up to 2 dots per CSS pixel (2.25 on phones). Sharpness is not traded for speed as you scroll: behind the opening curtain the world draws its busiest view a few times, and settles then how sharp this device can draw it at 60 frames a second (`src/lib/ticker.js`). A device that still falls behind gives up reflections first, and resolution only after that.
+- **Edges and shadows are worked out, not sampled**, where that is possible: the cracks in the salt, the Moon's rim and the border of Gujarat are computed per pixel, so they stay crisp at any size.
+- **Baked shading.** How much sky each point of a model can see is worked out once (see "Adding a project") and stored as one byte per point. It is what makes the miniatures, Bandit and the mothership look solid, and costs nothing to draw.
+- **One canvas** behind the page draws the desert, the Earth, Bandit and the project miniatures. The arcade, the mothership and the toolbelt have their own, and only run while they are on screen. One frame loop drives them all. The world rests during a flight in the arcade and draws at half rate in orbit when nothing is moving.
+- **Browsers without a graphics card** get a rougher picture while something moves and the sharp one as soon as it stops.
+- **Motion lives in shaders.** The crust, clouds and stars move in the vertex shader; JavaScript only sets a few numbers per frame.
+- **The Earth's pictures load in the order the trip needs them**, after the page has opened. One that is missing leaves the coarser one beneath it showing. Phones get smaller copies.
 - **A phone's address bar changes nothing.** The canvas is as tall as the screen without the bar, and shots are framed for the part that shows with it, so the picture is never resized mid-scroll. For the same reason use `svh` and container queries on phones, not `vh` and `max-height` media queries.
 - **Avoid `backdrop-filter` and `mix-blend-mode`** on anything above the world. It moves constantly, so the browser would redo the effect on every frame. Use a near-solid background, and animate only `transform` and `opacity`.
+
+## How scrolling feels
+
+One set of rules, in `src/lib/scroll.js`, so that the page moves at the same speed everywhere:
+
+- One notch of a mouse wheel goes the same distance in every browser, and the page never gets more than about half a screen ahead of what is on show, however hard the wheel is spun. Phones and trackpads keep their own feel.
+- Links and arrows glide at a steady pace. A link to somewhere more than about two screens away fades out and in at the other end instead of racing past everything in between.
+- Scenes are spaced by how much there is to see: 0.8 of a screen for each project, and 3.6 screens for the way home, where every step of the scroll brings the ground closer by the same share (`approachAt` in `src/lib/journey.js`).
+- Scrolling is smoothed once, by Lenis. Scroll-linked motion should read the scroll position directly: a spring on top makes it trail behind the page.
 
 ## Contact email and WhatsApp
 
@@ -123,12 +135,14 @@ Without a database (a plain static host, or no `MONGODB_URI`), the arcade runs t
 
 - `src/data.js`: projects, experience, filters, contact details, toolbelt and Bandit's lines.
 - `src/main.jsx`: page composition, smooth scrolling and in-page link handling.
-- `src/sections/`: `Hero`, `About`, `Work`, `Arcade`, `Mothership` and `Contact` (plus the footer).
+- `src/sections/`: `Hero`, `About`, `Work`, `Arcade`, `Mothership`, `Origin` (the way home) and `Contact` (plus the footer).
 - `src/components/`: header, cursor, loader, altimeter, Gemini chat (`Terminal.jsx`), toolbelt physics, the flat drawings of Bandit and shared motion helpers (`ui.jsx`).
-- `src/lib/journey.js`: turns the scroll position into a chapter number, 0 to 6. The world, the header and the altimeter are all keyed to it.
-- `src/three/World.jsx` mounts the 3D world, and `src/three/world/world.js` runs it: camera path, moods, arrival and Bandit's part. Its cast is in the files beside it: `sky.js` (sky, Moon, Sun, stars), `earth.js`, `salt.js`, `name.js`, `clouds.js`, `bandit.js` and `showcase.js` (the project stage). `live.js` holds what the page tells the world each frame.
+- `src/lib/journey.js`: turns the scroll position into a chapter number, 0 to 7, and says how high the camera is in each. The world, the header and the altimeter are all keyed to it.
+- `src/lib/scroll.js`: the scrolling rules above. `src/lib/ticker.js`: the frame loop and the sharpness of every canvas.
+- `src/three/World.jsx` mounts the 3D world, and `src/three/world/world.js` runs it: camera path, moods, arrival and Bandit's part. Its cast is in the files beside it: `sky.js` (sky, Moon, Sun, stars), `orbit.js` (the Earth from any height, with `imagery.js` loading its pictures), `salt.js`, `shade.js` (shadows on the salt), `name.js`, `clouds.js`, `bandit.js` and `showcase.js` (the project stage). `live.js` holds what the page tells the world each frame.
 - `src/three/world/miniatures/`: the nine project miniatures (`index.js`) and the modelling kit they are built with (`kit.js`).
 - `src/three/stage.js`: shared renderer setup and lighting for the scenes with their own canvas.
+- `src/three/ship.js` models the mothership and `src/three/mothership.js` flies it. `src/three/toolbelt.js` draws the solid tiles.
 - `src/three/scavenger.js`: the arcade engine, with no React inside. Its models and sky are in `scavenger-art.js`, its particles in `scavenger-fx.js`, and the sector and power-up rules it shares with the UI in `src/lib/arcade.js`.
 - `src/lib/leaderboard.js`: the leaderboard client (API calls, tiers, and the this-device fallback).
 - `api/chat.js`, `api/_lib/om-profile.js`: Gemini endpoint and verified resume context.
@@ -144,14 +158,22 @@ Add it to `projects` in `src/data.js` with exactly three `features`, then add a 
 
 ```sh
 npm install --no-save three-mesh-bvh
-node scripts/bake-shading.mjs
+node scripts/bake-shading.mjs miniatures
 ```
 
-Tests check that every project has a miniature, that the shading fits, and that the model stays clear of the filters and the title on phones. Bandit is sculpted by `scripts/bake-bandit.mjs` the same way (it also needs `meshoptimizer`).
+Tests check that every project has a miniature, that the shading fits, and that the model stays clear of the filters and the title on phones. After changing `src/three/ship.js`, run the same script with `ship`. Bandit is sculpted by `scripts/bake-bandit.mjs` (it also needs `meshoptimizer`).
 
 ### Where the pictures come from
 
-City lights are from [GeoNames](https://www.geonames.org/) (CC BY 4.0, credited in the footer) and coastlines from [Natural Earth](https://www.naturalearthdata.com/) (public domain). The Moon's texture is drawn from the real positions of its seas and main craters. Everything else is modelled in code.
+All of them are credited in the footer, which their licences ask for.
+
+- **Gujarat and Vadodara from above**: Sentinel-2 satellite pictures from [ESA WorldCover](https://esa-worldcover.org/) (CC BY 4.0). © ESA WorldCover project, contains modified Copernicus Sentinel data (2021). Five squares centred on the city, from 32 km to 3,400 km across, cleaned up and brought to one set of colours.
+- **The rest of the globe and its clouds**: [Solar System Scope](https://www.solarsystemscope.com/textures/) (CC BY 4.0), recoloured to match.
+- **City lights**: VIIRS night-time pictures by the [Earth Observation Group](https://eogdata.mines.edu/), Payne Institute, Colorado School of Mines.
+- **The Moon**: the LROC mosaic by NASA/GSFC/Arizona State University.
+- **The border of Gujarat and the coastlines**: [Natural Earth](https://www.naturalearthdata.com/) (public domain).
+
+Everything else is modelled in code.
 
 ## Browser checks
 
@@ -166,11 +188,14 @@ The suite covers:
 
 - the opening, the 3D world, and poking Bandit;
 - the altimeter, and the header's change to daylight;
+- the zoom down to Vadodara: that it is even, and that the pin, the landmarks and the card stay clear of each other at four screen sizes;
+- that the picture never jumps where one 3D scene gives way to the next;
+- that every scene is drawn at the screen's full resolution, and that a notch of the wheel goes the same distance everywhere;
 - chat follow-ups, retries, reset, safe text rendering, mobile layout and scroll handoff (with and without reduced motion);
 - Gemini request grounding, validation, secret handling, timeouts and throttling using mocked provider responses;
 - the toolbelt physics;
-- the project stage: scrolling, picking by name, filters, keyboard use, feature highlights, and its fit at eight desktop and seven phone sizes, upright and sideways;
-- that every project has a miniature with matching baked shading;
+- the project stage: scrolling, picking by name, filters, keyboard use, feature highlights, and its fit at ten desktop and tablet sizes and seven phone sizes, upright and sideways;
+- that every project has a miniature, and that the baked shading of the miniatures and the mothership fits;
 - a full arcade flight, from nameless launch to claiming a spot on the leaderboard, and a start-up on a busy browser;
 - SMTP contact validation, fixed recipients, reply addresses, provider errors and throttling;
 - contact submissions, retries, WhatsApp and social links;

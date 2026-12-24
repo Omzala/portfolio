@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// Outlines of the five letters in "OM ZALA", taken from Rozha One (SIL Open Font License), 1000 units to the em.
-const CAP = 560;
+// Outlines of the five letters in "OM ZALA", taken from Mona Sans at its widest and boldest (SIL Open Font
+// License), 1000 units to the em.
+const CAP = 729;
 const GLYPHS = {
-  O: [622, 'M441 281Q441 409 407 481Q372 552 312 552Q251 552 216 480Q181 408 181 279Q181 150 215 80Q248 10 311 10Q441 10 441 281ZM602 276Q602 138 521 64Q440 -10 310 -10Q180 -10 100 64Q20 137 20 275Q20 412 100 492Q180 572 313 572Q445 572 524 493Q602 413 602 276Z'],
-  M: [784, 'M754 560L754 540L704 540L704 20L754 20L754 0L504 0L504 20L554 20L554 503L356 -10L333 -10L111 517L111 20L191 20L191 0L31 0L31 20L91 20L91 540L30 540L30 560L253 560L409 185L554 560Z'],
-  Z: [529, 'M469 210L489 210L489 0L30 0L30 20L313 540L249 540Q156 540 118 507Q80 474 80 370L60 370L60 560L482 560L482 540L195 20L300 20Q347 20 376 27Q405 33 428 52Q469 88 469 210Z'],
-  A: [643, 'M585 20L633 20L633 0L370 0L370 20L429 20L362 159L160 159L102 20L181 20L181 0L10 0L10 20L77 20L306 570L331 570ZM254 384L169 180L352 180Z'],
-  L: [520, 'M490 190L510 190L510 0L40 0L40 20L90 20L90 540L40 540L40 560L300 560L300 540L240 540L240 20L340 20Q374 20 397 25Q419 30 443 46Q490 77 490 190Z'],
+  O: [865, 'M434 -10Q334 -10 257 17Q179 43 125 93Q71 142 43 211Q15 280 15 365Q15 450 43 519Q71 588 125 637Q179 686 257 712Q335 739 434 739Q533 739 610 712Q687 686 740 636Q794 587 822 519Q850 450 850 365Q850 280 822 211Q794 142 740 93Q686 43 609 17Q533 -10 434 -10ZM434 150Q499 150 547 173Q594 197 621 245Q647 293 647 365Q647 419 632 460Q617 500 589 527Q561 553 521 567Q482 580 434 580Q369 580 321 556Q272 533 246 485Q219 438 219 365Q219 310 234 270Q250 230 278 203Q306 176 346 163Q385 150 434 150Z'],
+  M: [1009, 'M51 0L51 729L353 729L466 341L502 217L510 217L545 341L656 729L959 729L959 0L772 0L772 262L776 548L766 548L708 347L595 0L416 0L303 346L244 548L235 548L239 260L239 0Z'],
+  Z: [696, 'M16 0L16 159L418 570L35 570L35 729L667 729L667 569L263 159L677 159L677 0Z'],
+  A: [861, 'M-4 0L298 729L561 729L864 0L645 0L595 135L263 135L214 0ZM541 284L465 492L432 584L426 584L394 492L318 284Z'],
+  L: [606, 'M51 0L51 729L252 729L252 165L599 165L599 0Z'],
 };
 
 function outlines(d) {
@@ -34,36 +35,36 @@ function letterShape(d) {
 }
 
 // Cut salt: a fine crystal grain, darker towards the ground, and a glow where the light behind shines through.
-export function createNameMaterial(uniforms, { cap = 3.3 } = {}) {
-  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0 });
-  const own = { uThrough: { value: new THREE.Color(0) }, uFootShade: { value: new THREE.Color(0x8f8fb5) } };
+export function createNameMaterial({ crystals, glowDir }, { cap = 3.3 } = {}) {
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.36, metalness: 0 });
+  const own = { uThrough: { value: new THREE.Color(0) }, uFootShade: { value: new THREE.Color(0x8f8fb5) }, uCrystals: { value: crystals }, uGlowDir: glowDir };
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, { uNoiseMap: uniforms.uNoiseMap, uGlowDir: uniforms.uGlowDir }, own);
+    Object.assign(shader.uniforms, own);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSlab;\nvarying vec3 vSlabWorld;\nvarying vec3 vSlabFacing;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvSlab = position;\nvSlabWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSlabFacing = mat3(modelMatrix) * objectNormal;');
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSlab = position;\nvSlabWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSlabFacing = objectNormal;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */`
         #include <common>
         varying vec3 vSlab;
         varying vec3 vSlabWorld;
         varying vec3 vSlabFacing;
-        uniform sampler2D uNoiseMap;
+        uniform sampler2D uCrystals;
         uniform vec3 uGlowDir;
         uniform vec3 uThrough;
         uniform vec3 uFootShade;
-        vec3 slabGrain;`)
+        vec4 slabGrain;`)
       .replace('#include <normal_fragment_begin>', /* glsl */`
         #include <normal_fragment_begin>
         {
-          vec3 w = abs(normalize(vSlabFacing));
+          vec3 w = abs(vSlabFacing);
           vec2 at = w.z > max(w.x, w.y) ? vSlab.xy : w.x > w.y ? vSlab.zy : vSlab.xz;
-          slabGrain = texture2D(uNoiseMap, at * 0.31).rgb * 0.6 + texture2D(uNoiseMap, at * 1.3).rgb * 0.4 - 0.5;
-          normal = normalize(normal + vec3(slabGrain.b, slabGrain.g, 0.0) * 0.28);
+          slabGrain = texture2D(uCrystals, at * 0.62);
+          normal = normalize(normal + vec3(slabGrain.rg - 0.5, 0.0) * 0.16);
         }`)
       .replace('#include <opaque_fragment>', /* glsl */`
         float tall = clamp(vSlabWorld.y / ${cap.toFixed(2)}, 0.0, 1.0);
-        outgoingLight *= mix(uFootShade, vec3(1.0), smoothstep(-0.05, 0.55, tall)) * (1.0 + slabGrain.b * 0.16);
+        outgoingLight *= mix(uFootShade, vec3(1.0), smoothstep(-0.05, 0.55, tall)) * (1.0 + (slabGrain.b - 0.52) * 0.10);
         vec3 look = normalize(vSlabWorld - cameraPosition);
         outgoingLight += uThrough * pow(max(dot(look, uGlowDir), 0.0), 26.0) * (0.55 + 0.45 * tall);
         #include <opaque_fragment>`);
@@ -72,12 +73,14 @@ export function createNameMaterial(uniforms, { cap = 3.3 } = {}) {
 }
 
 // "OM ZALA" as slabs of cut salt, `cap` units tall. The word space is wide enough for a raccoon to stand in.
-export function createName(material, { cap = 3.3, depth = 0.95, space = 2.75, gap = 0.05 } = {}) {
+// `gap` follows each letter, in the same units as the outlines.
+const AFTER = [22, 0, 14, 20, 34, 0];
+export function createName(material, { cap = 3.1, depth = 1.0, space = 2.7 } = {}) {
   const scale = cap / CAP;
   const cache = new Map();
   const geometryFor = letter => {
     if (!cache.has(letter)) {
-      const extruded = new THREE.ExtrudeGeometry(letterShape(GLYPHS[letter][1]), { depth: depth / scale, bevelEnabled: true, bevelThickness: 12, bevelSize: 9, bevelOffset: -5, bevelSegments: 4, curveSegments: 16 });
+      const extruded = new THREE.ExtrudeGeometry(letterShape(GLYPHS[letter][1]), { depth: depth / scale, bevelEnabled: true, bevelThickness: 11, bevelSize: 9, bevelOffset: -6, bevelSegments: 4, curveSegments: 26 });
       extruded.scale(scale, scale, scale);
       const geometry = toCreasedNormals(extruded, 0.6);
       geometry.translate((-GLYPHS[letter][0] * scale) / 2, 0, -depth / 2);
@@ -86,10 +89,11 @@ export function createName(material, { cap = 3.3, depth = 0.95, space = 2.75, ga
     return cache.get(letter);
   };
   const group = new THREE.Group();
-  const letters = [...'OMZALA'].map(character => {
+  const letters = [...'OMZALA'].map((character, i) => {
     const mesh = new THREE.Mesh(geometryFor(character), material);
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.layers.enable(1);
     mesh.userData.width = GLYPHS[character][0] * scale;
+    mesh.userData.gap = AFTER[i] * scale;
     group.add(mesh);
     return mesh;
   });
@@ -99,15 +103,15 @@ export function createName(material, { cap = 3.3, depth = 0.95, space = 2.75, ga
     const row = (list, start, y, breakAfter = 0) => {
       let x = start;
       list.forEach((mesh, i) => {
-        const { width } = mesh.userData, centre = x + width / 2, turn = stacked ? 0 : centre / bow;
+        const { width, gap } = mesh.userData, centre = x + width / 2, turn = stacked ? 0 : centre / bow;
         mesh.position.set(stacked ? centre : Math.sin(turn) * bow, y, stacked ? 0 : bow - Math.cos(turn) * bow);
         mesh.rotation.y = -turn;
         mesh.userData.rest = y;
         x += width + gap + (breakAfter === i + 1 ? space : 0);
       });
-      return x - gap;
+      return x - list.at(-1).userData.gap;
     };
-    const measure = list => list.reduce((sum, mesh) => sum + mesh.userData.width + gap, -gap);
+    const measure = list => list.reduce((sum, mesh) => sum + mesh.userData.width + mesh.userData.gap, -list.at(-1).userData.gap);
     if (stacked) {
       const width = measure(letters.slice(2));
       row(letters.slice(2), -width / 2, 0);

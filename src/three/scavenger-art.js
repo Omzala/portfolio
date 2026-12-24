@@ -467,7 +467,7 @@ function hullTextures(maxAnisotropy) {
   paint.fillRect(0, height * 0.6, width, 26);
   paint.fillStyle = 'rgba(34, 32, 42, 0.9)';
   paint.fillRect(0, height * 0.6 + 31, width, 4);
-  paint.font = '600 34px "Hind Vadodara", system-ui, sans-serif';
+  paint.font = 'semi-expanded 700 34px "Mona Sans Variable", system-ui, sans-serif';
   paint.fillStyle = 'rgba(38, 36, 46, 0.82)';
   paint.fillText('OZ-01', 150, height * 0.52);
   paint.fillText('OZ-01', 662, height * 0.52);

@@ -1,7 +1,7 @@
 // The opening covers the page while the heavy start-up work happens: web fonts, WebGL set-up and shader
 // compiles. Each 3D scene reports in with introDone(), so none of that work competes with the reveal.
-const JOBS = ['world', 'mothership', 'arcade'];
-const FONTS = ['1em "Rozha One"', '1em "Hind Vadodara"', '600 1em "Hind Vadodara"'];
+const JOBS = ['world', 'toolbelt', 'mothership', 'arcade'];
+const FONTS = ['1em "Mona Sans Variable"'];
 
 const listeners = new Set();
 const finished = new Set();
@@ -29,6 +29,6 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 // the scenes further down the page are only waited for briefly.
 export function introReady({ world = 9000, rest = 2600 } = {}) {
   Promise.all(FONTS.map(font => document.fonts.load(font))).catch(() => {}).then(() => introDone('fonts'));
-  const others = Promise.all(['mothership', 'arcade', 'fonts'].map(name => jobs.get(name).promise));
+  const others = Promise.all([...JOBS.slice(1), 'fonts'].map(name => jobs.get(name).promise));
   return Promise.all([Promise.race([jobs.get('world').promise, wait(world)]), Promise.race([others, wait(rest)])]);
 }

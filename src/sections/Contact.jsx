@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowUp, ArrowUpRight, Check, Copy, MessageCircle, SendHorizontal } from 'lucide-react';
-import { Digits, FadeUp, Github, Linkedin, Magnetic, RevealText } from '../components/ui.jsx';
+import { FadeUp, Github, Linkedin, Magnetic, Pin, RevealText } from '../components/ui.jsx';
 import RaccoonArt from '../components/RaccoonArt.jsx';
 import { useIST } from '../components/Header.jsx';
 import { email, github, linkedin, phone, resume, whatsapp } from '../data.js';
@@ -47,6 +47,7 @@ export function Contact({ onSent }) {
   };
   return <section id="contact" className="contact shell">
     <div className="contact-copy">
+      <FadeUp as="p" className="contact-place"><Pin size={19} /> Om Zala, Vadodara, Gujarat</FadeUp>
       <RevealText>Let’s build something out of this world.</RevealText>
       <FadeUp as="p" className="lede">Tell me about your project, team or idea. I usually reply within a day.</FadeUp>
       <FadeUp className="email-row">
@@ -84,11 +85,15 @@ export function Contact({ onSent }) {
 // The page ends where it began: the same desert at sunrise, with room to watch Bandit land.
 export function Footer({ flat }) {
   const time = useIST();
-  return <footer className="footer">
+  return <footer id="landing" className="footer">
     {flat && <div className="footer-flat" aria-hidden="true"><RaccoonArt /><span>Om Zala</span></div>}
     <div className="footer-row shell">
-      <span>© {new Date().getFullYear()} Om Zala. City lights from GeoNames, coastlines from Natural Earth.</span>
-      <span className="footer-time"><Digits>{time}</Digits> in Vadodara</span>
+      <span>© {new Date().getFullYear()} Om Zala</span>
+      <span className="footer-time">{time} in Vadodara</span>
+      <details className="credits">
+        <summary>Picture credits</summary>
+        <p>Satellite pictures of Gujarat: © ESA WorldCover project, contains modified Copernicus Sentinel data (2021). The whole Earth: Solar System Scope. City lights: Earth Observation Group, Payne Institute, Colorado School of Mines. The Moon: NASA/GSFC/Arizona State University. State border: Natural Earth.</p>
+      </details>
       <a className="text-link" href="#home">Fly it again <ArrowUp size={16} aria-hidden="true" /></a>
     </div>
   </footer>;

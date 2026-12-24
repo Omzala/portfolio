@@ -13,7 +13,7 @@ const SPAWN_Z = -95;
 const HULL = new THREE.Vector3(1.05, 0.4, 0.9);
 const MAX_COMBO = 25;
 const BASE_FOV = 56;
-const MAX_PIXEL_RATIO = 1.5;
+const MAX_PIXEL_RATIO = 2;
 const HAZARDS = new Set(['rock', 'meteor', 'mine', 'girder']);
 
 const rand = (min, max) => min + Math.random() * (max - min);
@@ -519,7 +519,8 @@ export function createScavenger(host, { onHud, onOver, onEvent }) {
         pacer.strikes = pacer.late / pacer.frames > 0.08 ? pacer.strikes + 1 : 0;
         if (pacer.strikes >= 2) {
           if (!pacer.half && pacer.refresh < 1 / 100) pacer.half = true;
-          else if (pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); applySize(); }
+          // One dot per CSS pixel is as soft as it gets.
+          else if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); applySize(); }
           pacer.strikes = 0;
           pacer.settle = 1.5;
         }
