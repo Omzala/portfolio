@@ -63,7 +63,8 @@ function helmet(x, y, z) {
   for (const side of [-1, 1]) {
     f = join(f, paint(rod(x, y, z, [side * 0.42, 0.5, -0.04], [side * 0.585, 0.79, -0.06], 0.235, 0.125), WHITE, 0.8), 0.11);
     const inner = rod(x, y, z, [side * 0.445, 0.575, 0.15], [side * 0.578, 0.79, 0.07], 0.105, 0.05);
-    if (inner < 0.02) f = { d: f.d + 0.03 * smooth(0.02, -0.04, inner), c: blend(f.c, INDIGO, smooth(0.006, -0.006, inner)), g: 0.3 };
+    // Hollowed out where the ear stands clear of the helmet; over the thin shell itself it is only painted.
+    if (inner < 0.02) f = { d: f.d + 0.03 * smooth(0.02, -0.04, inner) * smooth(R + 0.01, R + 0.07, r), c: blend(f.c, INDIGO, smooth(0.006, -0.006, inner)), g: 0.3 };
   }
   for (const side of [-1, 1]) {
     f = join(f, paint(discX(x, y, z, side * 0.765, -0.03, -0.02, 0.2, 0.06, 0.035), hypot(y + 0.03, z + 0.02) < 0.1 ? WHITE : RED, 0.7), 0.01);
@@ -81,7 +82,8 @@ function head(x, y, z) {
   let f = paint(egg(x, y, z, 0, -0.02, 0, 0.5, 0.45, 0.43), FUR, 0.12);
   f = join(f, paint(egg(ax, y, z, 0.31, -0.15, 0.13, 0.23, 0.19, 0.22), FUR, 0.12), 0.12);
   f = join(f, paint(egg(x, y, z, 0, 0.15, 0.15, 0.36, 0.25, 0.28), FUR, 0.12), 0.16);
-  // Painted markings: brows, mask, the streak down the nose and pale cheeks.
+  // Painted markings: brows, mask, the streak down the nose and pale cheeks. three/world/bandit.js paints all of
+  // this again per pixel; here it only has to be close.
   if (z > 0.02) {
     const wobble = 0.012 * sin(ax * 60 + y * 44) + 0.008 * sin(ax * 90 - y * 70);
     const turn = (cx, cy, a, rx, ry) => { const dx = ax - cx, dy = y - cy; return hypot((dx * Math.cos(a) + dy * Math.sin(a)) / rx, (dy * Math.cos(a) - dx * Math.sin(a)) / ry) - 1 + wobble * 4; };
@@ -103,7 +105,7 @@ const TAIL = 1.3;
 function tail(x, y, z) {
   const t = max(0, min(1, y / TAIL)), turn = atan2(z, x);
   const radius = 0.07 + 0.165 * sin(Math.PI * min(1, t * 0.9 + 0.06)) ** 0.75;
-  const tuft = 0.011 * sin(turn * 9 + y * 21) + 0.007 * sin(turn * 17 - y * 47);
+  const tuft = 0.008 * sin(turn * 7 + y * 15);
   const end = y < 0 ? -y : y > TAIL ? y - TAIL : 0;
   const d = (hypot(x, z, end) - radius + tuft) * 0.8;
   const edge = y + 0.02 * sin(turn * 7) + 0.014 * sin(turn * 13 + 1.7), phase = ((edge + 0.06) / 0.23) % 1;
@@ -117,9 +119,9 @@ const PARTS = {
   upperArm: { field: upperArm, box: [[-0.22, -0.5, -0.22], [0.22, 0.22, 0.22]], step: 0.022, tris: 520, pivot: [0, 0, 0] },
   foreArm: { field: foreArm, box: [[-0.24, -0.57, -0.2], [0.2, 0.2, 0.22]], step: 0.018, tris: 1100, pivot: [0, 0, 0] },
   pack: { field: pack, box: [[-0.42, -0.42, -0.32], [0.42, 0.42, 0.22]], step: 0.022, tris: 1300, pivot: [0, 0, 0] },
-  helmet: { field: helmet, box: [[-0.92, -0.2, -0.86], [0.92, 1.68, 0.86]], step: 0.024, tris: 4800, pivot: [0, 0, 0] },
+  helmet: { field: helmet, box: [[-0.92, -0.2, -0.86], [0.92, 1.68, 0.86]], step: 0.019, tris: 8600, pivot: [0, 0, 0] },
   head: { field: head, box: [[-0.62, 0.08, -0.5], [0.62, 1.16, 0.68]], step: 0.024, tris: 3600, pivot: [0, 0, 0] },
-  tail: { field: tail, box: [[-0.32, -0.16, -0.32], [0.32, 1.58, 0.32]], step: 0.03, tris: 1700, pivot: [0, 0, 0] },
+  tail: { field: tail, box: [[-0.32, -0.16, -0.32], [0.32, 1.58, 0.32]], step: 0.024, tris: 1900, pivot: [0, 0, 0] },
 };
 // Where each part sits at rest, for working out which nooks the light can't reach.
 export const REST = { torso: [0, 0.5, 0], leg: [0.205, 0.47, 0], upperArm: [0.47, 1.0, 0], foreArm: [0.6, 0.72, 0], pack: [0, 0.86, -0.46], helmet: [0, 1.17, 0], head: [0, 1.17, 0], tail: [0, 0.5, -0.36] };

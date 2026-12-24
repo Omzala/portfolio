@@ -35,15 +35,9 @@ export function FadeUp({ children, delay = 0, className = '', as = 'div', ...pro
   return <Tag className={className} initial={{ opacity: 0, y: 28 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '0px 0px -8% 0px' }} transition={{ duration: 0.9, ease, delay }} {...props}>{children}</Tag>;
 }
 
-// Neither typeface has fixed-width figures, so changing numbers give every digit the same box instead.
-export const Digits = ({ children }) => [...String(children)].map((character, i) => (/\d/.test(character) ? <i className="digit" key={i}>{character}</i> : character));
-export function writeDigits(element, text) {
-  if (!element || element.dataset.text === text) return;
-  element.dataset.text = text;
-  while (element.childNodes.length > text.length) element.lastChild.remove();
-  while (element.childNodes.length < text.length) element.append(document.createElement('i'));
-  [...text].forEach((character, i) => { const node = element.childNodes[i]; if (node.textContent !== character) node.textContent = character; node.className = /\d/.test(character) ? 'digit' : ''; });
-}
+// Numbers that change: every digit is as wide as the next, so nothing around them shifts.
+export const Digits = ({ children }) => <span className="digits">{children}</span>;
+export function writeDigits(element, text) { if (element && element.textContent !== text) element.textContent = text; }
 
 // Calls back with the chapter of the journey whenever the page scrolls or changes size, once per frame at most.
 export function useJourney(callback) {
@@ -59,6 +53,9 @@ export function useJourney(callback) {
     return () => { cancelAnimationFrame(raf); window.removeEventListener('scroll', queue); window.removeEventListener('resize', queue); };
   }, []);
 }
+
+// The pin that lands on Vadodara, and marks the address on the contact page.
+export const Pin = ({ className = '', size = 44 }) => <svg className={className} width={size} height={size * 58 / 44} viewBox="0 0 44 58" aria-hidden="true"><path d="M22 57C22 57 42 35.5 42 21.5A20 20 0 0 0 2 21.5C2 35.5 22 57 22 57Z" fill="currentColor" /><circle cx="22" cy="21.5" r="8" fill="#fff" /></svg>;
 
 export function Github({ size = 24 }) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 19c-4.3 1.3-4.3-2.2-6-2.7m12 5v-3.4c.1-1-.3-1.8-.8-2.2 2.8-.3 5.8-1.4 5.8-6.2 0-1.4-.5-2.5-1.3-3.4.1-.3.6-1.6-.1-3.4 0 0-1.1-.4-3.6 1.3a12 12 0 0 0-6 0C6.5 2.3 5.4 2.7 5.4 2.7c-.7 1.8-.2 3.1-.1 3.4C4.5 7 4 8.1 4 9.5c0 4.8 3 5.9 5.8 6.2-.5.4-.9 1.3-.8 2.2v3.4" /></svg>; }
 export function Linkedin({ size = 24 }) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M7 10v7M11 17v-7m0 3a3 3 0 0 1 6 0v4" /><circle cx="7" cy="7" r=".5" fill="currentColor" /></svg>; }

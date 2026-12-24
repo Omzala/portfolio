@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { toolbelt } from '../data.js';
+import { introDone, introSkipped } from '../lib/intro.js';
 import { onScreen, onceOnScreen } from '../lib/onscreen.js';
+
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // The tools rest on the Kármán line, where space begins. They are solid: they drop in, you can throw them
 // about, and past this height gravity is optional.
@@ -9,17 +12,42 @@ export default function Toolbelt() {
   const pills = useRef([]);
   const world = useRef(null);
   const [zeroG, setZeroG] = useState(false);
-  const [live, setLive] = useState(false);
+  // 'still': laid out in rows, for reduced motion or if the physics can't load · 'waiting': out of sight, ready to
+  // drop in · 'live'
+  const [state, setState] = useState(() => (calm() ? 'still' : 'waiting'));
   const [solid, setSolid] = useState(false);
+  const live = state === 'live';
 
   useEffect(() => {
     const element = box.current;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (calm()) return undefined;
     let cleanup = () => {};
     let cancelled = false;
+
+    // The tiles are drawn as solid 3D blocks. Like the other scenes that one is made behind the intro curtain, or
+    // near the viewport without it, so nothing has to be built while you scroll. Until it is ready, and without
+    // WebGL, the page's own flat tiles follow the same bodies.
+    let blocks = null;
+    const measure = () => pills.current.map((pill, i) => ({ ...toolbelt[i], w: pill.offsetWidth, h: pill.offsetHeight, size: parseFloat(getComputedStyle(pill).fontSize) }));
+    const shape = tiles => tiles.map(({ w, h }) => `${w}x${h}`).join();
+    const make = async () => {
+      try {
+        const [{ createToolbelt }] = await Promise.all([import('../three/toolbelt.js'), document.fonts.load('640 1em "Mona Sans Variable"'), import('matter-js').catch(() => {})]);
+        if (cancelled) return;
+        const tiles = measure(), made = createToolbelt(element, tiles);
+        if (!made) return;
+        await made.ready;
+        if (cancelled) { made.dispose(); return; }
+        blocks?.dispose();
+        blocks = Object.assign(made, { shape: shape(tiles) });
+        setSolid(true);
+      } catch { /* the flat tiles stay */ } finally { introDone('toolbelt'); }
+    };
+    const near = introSkipped() ? onceOnScreen(element, make, '700px') : (make(), () => {});
+
     const unwatch = onceOnScreen(element, async () => {
       let Matter;
-      try { Matter = (await import('matter-js')).default; } catch { return; }
+      try { Matter = (await import('matter-js')).default; } catch { setState('still'); setSolid(false); return; }
       if (cancelled) return;
       const { Engine, Bodies, Body, Composite, Constraint } = Matter;
       const engine = Engine.create({ gravity: { x: 0, y: 1 } });
@@ -40,25 +68,17 @@ export default function Toolbelt() {
       const bodies = pills.current.map((pill, i) => {
         const w = pill.offsetWidth;
         const h = pill.offsetHeight;
-        const body = Bodies.rectangle(40 + ((i * 97) % Math.max(width - 80, 1)), 60 + (i % 3) * 30, w, h, { chamfer: { radius: 13 }, restitution: 0.55, friction: 0.08, frictionAir: 0.012, density: 0.002 });
+        // Dropped in across the whole width, out of order, a few rows above one another.
+        const across = ((i * 5) % pills.current.length + 0.5) / pills.current.length;
+        const body = Bodies.rectangle(Math.min(Math.max(across * width, w / 2 + 4), width - w / 2 - 4), 40 + (i % 3) * 34, w, h, { chamfer: { radius: 13 }, restitution: 0.55, friction: 0.08, frictionAir: 0.012, density: 0.002 });
         Body.setAngle(body, (Math.random() - 0.5) * 0.8);
         return { body, pill, w, h };
       });
       Composite.add(engine.world, bodies.map(({ body }) => body));
-      setLive(true);
+      setState('live');
 
-      // The tiles are drawn as solid 3D blocks once that scene is ready; until then, and without WebGL, the
-      // page's own flat tiles follow the same bodies.
-      let blocks = null;
-      import('../three/toolbelt.js').then(async ({ createToolbelt }) => {
-        if (cancelled) return;
-        const made = createToolbelt(element, bodies.map(({ pill, w, h }, i) => ({ ...toolbelt[i], w, h, size: parseFloat(getComputedStyle(pill).fontSize) })));
-        if (!made) return;
-        await made.ready;
-        if (cancelled) { made.dispose(); return; }
-        blocks = made;
-        setSolid(true);
-      }).catch(() => {});
+      // A window that changed size since then may have changed the tiles too.
+      if (blocks && blocks.shape !== shape(measure())) make();
 
       // Dragging: a spring from the grabbed point to the pointer.
       let grab = null;
@@ -125,18 +145,17 @@ export default function Toolbelt() {
         element.removeEventListener('pointercancel', up);
         Composite.clear(engine.world, false);
         Engine.clear(engine);
-        blocks?.dispose();
         world.current = null;
       };
     }, '0px 0px -20% 0px');
-    return () => { cancelled = true; unwatch(); cleanup(); };
+    return () => { cancelled = true; near(); unwatch(); cleanup(); blocks?.dispose(); };
   }, []);
 
   const toggle = () => { world.current?.setGravity(zeroG ? 1 : 0); setZeroG(!zeroG); };
 
   return <div className={solid ? 'toolbelt solid' : 'toolbelt'}>
     <ul className="sr-only">{toolbelt.map(({ label }) => <li key={label}>{label}</li>)}</ul>
-    <div className={live ? 'pill-box live' : 'pill-box'} ref={box} data-cursor={live ? 'Throw' : undefined} aria-hidden="true">
+    <div className={`pill-box ${state}`} ref={box} data-cursor={live ? 'Throw' : undefined} aria-hidden="true">
       {toolbelt.map(({ label, tone }, i) => <span key={label} className={`pill pill-${tone}`} ref={node => { pills.current[i] = node; }}>{label}</span>)}
     </div>
     <div className="karman">

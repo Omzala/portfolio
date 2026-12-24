@@ -9,6 +9,20 @@ const toProject = (page, index) => page.evaluate(index => {
   const stage = document.getElementById('work-stage').getBoundingClientRect(), count = document.querySelectorAll('.project').length;
   window.scrollTo({ top: stage.top + scrollY + ((index + 0.3) / (count - 1 + 0.6)) * (stage.height - innerHeight), behavior: 'instant' });
 }, index);
+// Scrolls to a point on the way home: 0 is the whole Earth, 1 is where the clouds close over Vadodara.
+const toZoom = (page, share) => page.evaluate(share => {
+  const origin = document.getElementById('origin'), { top, height } = origin.getBoundingClientRect();
+  window.scrollTo({ top: top + scrollY + share * (height - origin.firstElementChild.offsetHeight), behavior: 'instant' });
+}, share);
+// Waits until the page has stopped moving and says where that is.
+const settled = async page => {
+  for (let before = -1; ;) {
+    const y = await page.evaluate(() => scrollY);
+    if (y === before) return y;
+    before = y;
+    await page.waitForTimeout(300);
+  }
+};
 
 test('the opening lifts, then the 3D world and every section render without errors', async ({ page }) => {
   test.setTimeout(120000);
@@ -43,9 +57,12 @@ test('the altimeter climbs with the page, names where you are and brings you bac
   await toSection(page, 'about');
   await expect(altimeter).toHaveClass(/\bon\b/);
   await expect(altimeter.locator('.altimeter-read')).toHaveText(/^\d+ km$/);
-  await toProject(page, 2);
-  await expect(altimeter.locator('.altimeter-read')).toHaveText('408 km');
+  await toProject(page, 5);
+  await expect(altimeter.locator('.altimeter-read')).toHaveText(/^[34]\d\d km$/);
   await expect(altimeter.locator('.altimeter-place')).toHaveText('Space station orbit');
+  await toZoom(page, 0.84);
+  await expect(altimeter.locator('.altimeter-read')).toHaveText(/^2\d km$/);
+  await expect(altimeter.locator('.altimeter-place')).toHaveText('Vadodara');
   await page.getByRole('button', { name: 'Back to top' }).click();
   await expect.poll(() => page.evaluate(() => scrollY), { timeout: 15000 }).toBeLessThan(5);
   // The page ends in daylight, and the header changes colour for it.
@@ -140,9 +157,9 @@ test('projects can be picked by name, stepped through and filtered, by keyboard 
   await expect(title).toHaveText('Anvee Interiors');
 });
 
-test('on laptops the list of projects always ends above the buttons', async ({ page }) => {
+test('on laptops and tablets the list of projects always ends above the buttons', async ({ page }) => {
   await page.goto(HOME);
-  for (const [width, height] of [[960, 600], [1280, 640], [1280, 720], [1366, 768], [1024, 768], [1536, 864], [1440, 900], [1920, 1080]]) {
+  for (const [width, height] of [[960, 600], [1280, 640], [1280, 720], [1366, 768], [1024, 768], [1080, 810], [1180, 746], [1536, 864], [1440, 900], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
     // The longest entries: two-line features first, then the one without a link.
     for (const index of [0, 4, 5]) {
@@ -167,6 +184,140 @@ test('every project has a miniature whose baked shading fits its model', async (
     });
   });
   for (const { id, features, props, fits } of report) expect({ id, props, fits }).toEqual({ id, props: features, fits: true });
+  // The mothership's shading is baked the same way.
+  const ship = await page.evaluate(async () => {
+    const [{ buildShip }, file] = await Promise.all([import('/src/three/ship.js'), fetch('/src/assets/ship.bin').then(response => response.arrayBuffer())]);
+    const models = Object.entries(buildShip()), counts = new Uint32Array(file.slice(0, models.length * 4));
+    return models.map(([part, geometry], i) => ({ part, fits: counts[i] === geometry.attributes.position.count }));
+  });
+  for (const { part, fits } of ship) expect({ part, fits }).toEqual({ part, fits: true });
+});
+
+test('the way home is one even zoom, from the whole Earth down to Vadodara', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  // It never backs up, and in between every step of the scroll brings the ground closer by about the same share.
+  const { down, steps } = await page.evaluate(async () => {
+    const { approachAt } = await import('/src/lib/journey.js'), closer = (from, to) => Math.log(approachAt(from) / approachAt(to));
+    return { down: Array.from({ length: 80 }, (_, i) => closer(3.4 + i * 0.02, 3.42 + i * 0.02)), steps: Array.from({ length: 24 }, (_, i) => closer(4.2 + i * 0.02, 4.22 + i * 0.02)) };
+  });
+  expect(Math.min(...down)).toBeGreaterThan(0);
+  expect(Math.max(...steps) / Math.min(...steps)).toBeLessThan(1.25);
+
+  await toZoom(page, 0.05);
+  await expect(page.locator('.origin-intro')).toHaveText('And this is home.');
+  await expect(page.locator('.origin-intro')).toHaveCSS('opacity', '1');
+  await toZoom(page, 0.42);
+  await expect(page.locator('.origin-intro')).toHaveCSS('opacity', '0');
+  await expect(page.locator('.place', { hasText: 'Gujarat' })).toHaveCSS('visibility', 'visible');
+
+  for (const [width, height] of [[1440, 900], [390, 664], [320, 568], [844, 390]]) {
+    const where = `${width}×${height}`;
+    await page.setViewportSize({ width, height });
+    await toZoom(page, 0.84);
+    const card = page.locator('.origin-card');
+    await expect(card, where).toHaveCSS('opacity', '1');
+    await expect(card, where).toBeInViewport({ ratio: 1 });
+    await expect(card).toContainText('Vadodara, Gujarat');
+    await expect(card).toContainText('I’m Om Zala, and this is where I’m from.');
+    // The pin stands on the city, near the middle, and nothing covers it, the landmarks or their names.
+    const read = () => page.evaluate(() => {
+      const { left, right, top } = document.querySelector('.origin-card').getBoundingClientRect(), covered = ({ x, y }) => x > left - 6 && x < right + 6 && y > top - 6;
+      const spots = [...document.querySelectorAll('.place-spot')].map(spot => { const name = spot.firstChild.getBoundingClientRect(); return { shown: spot.style.opacity === '1', free: !covered(spot.getBoundingClientRect()), inside: name.left >= 0 && name.right <= innerWidth }; });
+      const pin = document.querySelector('.pin').getBoundingClientRect();
+      return { spots, pin: { middle: Math.abs(pin.x / innerWidth - 0.5) < 0.12 && Math.abs(pin.y / innerHeight - 0.5) < 0.2, free: !covered(pin) } };
+    });
+    const good = { shown: true, free: true, inside: true };
+    await expect.poll(read, { message: where }).toEqual({ spots: [good, good, good], pin: { middle: true, free: true } });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await toZoom(page, 0.84);
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: 'test-results/vadodara.png' });
+  await toSection(page, 'contact');
+  await expect(page.getByRole('heading', { level: 2, name: /Let’s build/ })).toBeInViewport();
+});
+
+test('one 3D scene gives way to the next without the picture jumping', async ({ page }) => {
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  await page.evaluate(() => window.__world.earth);
+  for (const [width, height] of [[960, 600], [390, 664]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(() => { const canvas = window.__world.renderer.domElement; return Math.abs(canvas.width / canvas.height - canvas.clientWidth / canvas.clientHeight) < 0.01; });
+    // Desert to orbit, orbit to the whole Earth, and the city back to the salt: the average change per pixel, out of 255.
+    const jumps = await page.evaluate(() => [0.66, 3.36, 5].map(swap => {
+      const { renderer, hold } = window.__world, gl = renderer.getContext(), { width, height } = renderer.domElement;
+      const [before, after] = [swap - 0.001, swap + 0.001].map(chapter => {
+        const pixels = new Uint8Array(width * height * 4);
+        hold(chapter, 12);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        return pixels;
+      });
+      return before.reduce((sum, value, i) => sum + Math.abs(value - after[i]), 0) / (width * height * 3);
+    }));
+    expect(Math.max(...jumps), `${width}×${height}: ${jumps.map(jump => jump.toFixed(2))}`).toBeLessThan(2);
+  }
+});
+
+test('a notch of the wheel goes the same distance everywhere, and a spinning wheel never runs away with the page', async ({ page }) => {
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  await page.mouse.move(14, 450);
+  const moved = [];
+  for (const id of ['home', 'about', 'work-stage', 'mothership', 'origin', 'contact']) {
+    await toSection(page, id);
+    const from = await settled(page);
+    await page.mouse.wheel(0, 100);
+    moved.push(await settled(page) - from);
+  }
+  expect(Math.max(...moved) - Math.min(...moved), `moved ${moved}`).toBeLessThanOrEqual(2);
+  expect(moved[0]).toBeGreaterThan(70);
+  expect(moved[0]).toBeLessThan(130);
+  // Thirty-odd screens' worth of wheel in one go, as a free-spinning one can send, gets about half a screen.
+  await toSection(page, 'work-stage');
+  const from = await settled(page);
+  await page.evaluate(() => { for (let i = 0; i < 25; i++) document.body.dispatchEvent(new WheelEvent('wheel', { deltaY: 1200, bubbles: true, cancelable: true })); });
+  const gone = await settled(page) - from;
+  expect(gone).toBeGreaterThan(200);
+  expect(gone).toBeLessThan(900 * 0.6);
+});
+
+test('a link to somewhere far off cuts there instead of racing past everything', async ({ page }) => {
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  await page.evaluate(() => { window.__seen = new Set(); window.addEventListener('scroll', () => window.__seen.add(Math.round(scrollY / innerHeight))); });
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Contact' }).click();
+  await expect(page.locator('.cut')).toHaveCount(1);
+  await expect(page.locator('.cut')).toHaveCount(0, { timeout: 15000 });
+  await expect(page.getByRole('heading', { level: 2, name: /Let’s build/ })).toBeInViewport();
+  await expect(page.locator('#contact')).toBeFocused();
+  // Nothing in between went by.
+  expect(await page.evaluate(() => window.__seen.size)).toBeLessThanOrEqual(2);
+});
+
+test('every 3D scene is drawn at the full resolution of a sharp screen', async ({ browser }) => {
+  test.setTimeout(180000);
+  const page = await browser.newPage({ viewport: { width: 640, height: 440 }, deviceScaleFactor: 2 });
+  await page.goto('/?nointro&quality=high');
+  await page.waitForFunction(() => window.__world, null, { timeout: 60000 });
+  const dots = selector => page.evaluate(selector => { const canvas = document.querySelector(selector); return canvas ? canvas.width / canvas.clientWidth : 0; }, selector);
+  await expect.poll(() => dots('.world canvas'), { timeout: 30000 }).toBeCloseTo(2, 1);
+  for (const [place, canvas] of [['.toolbelt', '.toolbelt.solid canvas'], ['#mothership', '#mothership canvas'], ['.game-stage', '.game-stage canvas']]) {
+    await page.locator(place).scrollIntoViewIfNeeded();
+    await expect.poll(() => dots(canvas), { timeout: 60000, message: canvas }).toBeCloseTo(2, 1);
+  }
+  await page.close();
+});
+
+test('without a graphics card the picture is sharp whenever the page rests', async ({ page }) => {
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  const dots = () => page.evaluate(() => { const { domElement } = window.__world.renderer; return domElement.width / domElement.clientWidth; });
+  await toProject(page, 3);
+  await expect.poll(dots, { timeout: 30000 }).toBe(1);
+  expect(await page.evaluate(() => document.fonts.check('640 40px "Mona Sans Variable"'))).toBe(true);
 });
 
 test('the arcade flies without a name, then lets the pilot claim a spot on the board', async ({ page }) => {
@@ -415,12 +566,20 @@ test('reduced motion skips the opening and smooth scrolling and keeps content vi
   await expect(page.locator('.pill-box')).not.toHaveClass(/live/);
   await toProject(page, 3);
   await expect(page.locator('.project.on').getByRole('heading', { level: 3 })).toHaveText('AI Skill Events');
+  // The way home is two still pictures: the whole Earth, then the city.
+  const height = async share => { await toZoom(page, share); await page.waitForTimeout(200); return page.evaluate(() => Math.round(window.__world.orbit.uniforms.uEye.value.length())); };
+  const heights = [await height(0.1), await height(0.35), await height(0.6), await height(0.84)];
+  expect(heights[1]).toBe(heights[0]);
+  expect(heights[3]).toBe(heights[2]);
+  expect(heights[0]).toBeGreaterThan(10000);
+  expect(heights[3]).toBeLessThan(60);
+  await expect(page.locator('.origin-card')).toHaveCSS('opacity', '1');
 });
 
 test('a dropped download is tried again instead of losing the 3D world', async ({ page }) => {
   let drops = 0;
   // Only the plain fetches: the dev server also serves these paths as modules.
-  await page.route(/\/assets\/(bandit|cities)\.bin$/, route => (drops++ < 2 ? route.abort('connectionreset') : route.continue()));
+  await page.route(/\/assets\/(bandit|shading)\.bin$/, route => (drops++ < 2 ? route.abort('connectionreset') : route.continue()));
   await page.goto(HOME);
   await page.waitForFunction(() => window.__world, null, { timeout: 40000 });
   expect(drops).toBeGreaterThan(2);
@@ -485,5 +644,9 @@ test('the page stays usable if WebGL is unavailable', async ({ page }) => {
   await toProject(page, 1);
   await expect(page.locator('.project.on').getByRole('heading', { level: 3 })).toHaveText('AgentVisit');
   await expect(page.locator('.work-flat svg')).toBeVisible();
+  await toSection(page, 'origin');
+  await expect(page.locator('.origin-flat')).toBeVisible();
+  await expect(page.locator('.origin-card')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.origin-card')).toContainText('Vadodara, Gujarat');
   expect(errors).toEqual([]);
 });

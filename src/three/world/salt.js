@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import { SKY_GLSL } from './sky.js';
 import { seeded } from './noise.js';
+import { bakeCrust, bakeCrystals } from './textures.js';
 
-// The white desert: a crust of salt that has dried into polygons with raised rims. Near the camera every
-// polygon is its own piece of geometry, so the crust can swell under the pointer, carry ripples and break
-// away at lift-off, all in the vertex shader. Further out the same pattern repeats as a texture.
+// The white desert: a crust of salt that has dried into polygons with raised rims. Close to the camera every
+// polygon is real geometry, so it can swell under the pointer and carry ripples; past that the same pattern is
+// a texture, and the two trade places too far away to notice. The shading is written for this one surface
+// instead of using three's general material, which made the ground the most expensive thing on the page.
 const PERIOD = 24;
 const COLUMNS = 20;
 const ROWS = 24;
-const FRONT = -2; // where the fine patch starts, just behind the name
+const NEAR = 21;                                                  // how far real polygons reach from the camera
+const PAD = 10;                                                   // how far from Bandit the crust breaks up at lift-off
+const EDGE = 3.4;                                                 // how far past the edge of the picture they carry on
 export const RIPPLES = 6;
 
 function seeds() {
@@ -51,7 +55,7 @@ function cells(points) {
     }
     // Corners closer together than a finger add triangles and nothing else.
     polygon = polygon.filter((p, i) => { const q = polygon[(i + 1) % polygon.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.06; });
-    return { polygon, chance };
+    return { cx, cz, polygon, chance };
   });
 }
 
@@ -62,43 +66,38 @@ const bend = (x, z) => {
 };
 
 // [distance in from the edge, height]: a wall down into the crack, the raised rim, then a shallow dish.
-const PROFILE = [[0.028, -0.34], [0.028, 0.018], [0.07, 0.066], [0.15, 0.03], [0.3, 0.004]];
-const PROFILE_FAR = [[0.028, -0.2], [0.07, 0.066], [0.26, 0.006]];
+const FINE = [[0.03, -0.3], [0.03, 0.012], [0.05, 0.05], [0.085, 0.066], [0.13, 0.047], [0.2, 0.02], [0.32, 0.003]];
+const COARSE = [[0.03, -0.24], [0.045, 0.045], [0.085, 0.066], [0.18, 0.024], [0.32, 0.003]];
 
-function tileGeometry(list, profile, split) {
-  const position = [], normal = [], cell = [], index = [];
-  const a = new THREE.Vector3(), b = new THREE.Vector3();
-  for (const { polygon, chance } of list) {
-    const outline = [];
+// Every polygon of the repeating pattern whose centre passes `inside`, as one mesh.
+function crustGeometry(list, inside, lod) {
+  const position = [], normal = [], cell = [], index = [], n = new THREE.Vector3();
+  for (let tx = -2; tx <= 2; tx++) for (let tz = -1; tz <= 2; tz++) for (const { cx, cz, polygon, chance } of list) {
+    const ox = tx * PERIOD, oz = tz * PERIOD;
+    if (!inside(cx + ox, cz + oz)) continue;
+    const { profile, split } = lod(cx + ox, cz + oz), outline = [];
     polygon.forEach((p, i) => {
       const q = polygon[(i + 1) % polygon.length];
       for (let s = 0; s < split; s++) outline.push(bend(p[0] + ((q[0] - p[0]) * s) / split, p[1] + ((q[1] - p[1]) * s) / split));
     });
-    const n = outline.length;
-    const cx = outline.reduce((sum, p) => sum + p[0], 0) / n, cz = outline.reduce((sum, p) => sum + p[1], 0) / n;
-    const reach = outline.reduce((sum, p) => sum + Math.hypot(p[0] - cx, p[1] - cz), 0) / n;
-    const base = position.length / 3;
+    const count = outline.length, mx = outline.reduce((sum, p) => sum + p[0], 0) / count, mz = outline.reduce((sum, p) => sum + p[1], 0) / count;
+    const reach = outline.reduce((sum, p) => sum + Math.hypot(p[0] - mx, p[1] - mz), 0) / count, base = position.length / 3;
     profile.forEach(([inset, height], ring) => outline.forEach(([x, z]) => {
-      const scale = 1 - inset / reach;
-      position.push(cx + (x - cx) * scale, height, cz + (z - cz) * scale);
-      // Slope of the profile, pointing outwards from the centre.
-      const [i0, h0] = profile[Math.max(ring - (ring === 1 ? 0 : 1), 0)], [i1, h1] = profile[Math.min(ring + 1, profile.length - 1)];
-      const run = Math.max(i1 - i0, 0.0001), slope = ring === 0 ? 8 : (h1 - h0) / run;
-      const length = Math.hypot(x - cx, z - cz) || 1;
-      a.set((x - cx) / length, 0, (z - cz) / length).multiplyScalar(slope).add(b.set(0, 1, 0)).normalize();
-      normal.push(a.x, a.y, a.z);
-      cell.push(cx, cz, chance);
+      const scale = 1 - inset / reach, length = Math.hypot(x - mx, z - mz) || 1;
+      position.push(mx + ox + (x - mx) * scale, height, mz + oz + (z - mz) * scale);
+      const [i0, h0] = profile[Math.max(ring - 1, 0)], [i1, h1] = profile[Math.min(ring + 1, profile.length - 1)];
+      const slope = ring === 0 ? 6 : THREE.MathUtils.clamp((h1 - h0) / Math.max(i1 - i0, 0.004), -2.2, 2.2);
+      n.set(((x - mx) / length) * slope, 1, ((z - mz) / length) * slope).normalize();
+      normal.push(n.x, n.y, n.z);
+      cell.push(mx + ox, mz + oz, chance);
     }));
-    const centre = position.length / 3;
-    position.push(cx, -0.012, cz);
-    normal.push(0, 1, 0);
-    cell.push(cx, cz, chance);
-    for (let ring = 0; ring < profile.length - 1; ring++) for (let i = 0; i < n; i++) {
-      const p = base + ring * n + i, q = base + ring * n + ((i + 1) % n);
-      index.push(p, p + n, q, q, p + n, q + n);
+    const centre = position.length / 3, last = base + (profile.length - 1) * count;
+    position.push(mx + ox, -0.01, mz + oz); normal.push(0, 1, 0); cell.push(mx + ox, mz + oz, chance);
+    for (let ring = 0; ring < profile.length - 1; ring++) for (let i = 0; i < count; i++) {
+      const p = base + ring * count + i, q = base + ring * count + ((i + 1) % count);
+      index.push(p, p + count, q, q, p + count, q + count);
     }
-    const last = base + (profile.length - 1) * n;
-    for (let i = 0; i < n; i++) index.push(last + i, centre, last + ((i + 1) % n));
+    for (let i = 0; i < count; i++) index.push(last + i, centre, last + ((i + 1) % count));
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
@@ -108,52 +107,21 @@ function tileGeometry(list, profile, split) {
   return geometry;
 }
 
-// The same polygons as a tileable normal map: rg slope, b distance to the nearest crack, a a random per cell.
-function crustTexture(points, size) {
-  const data = new Uint8Array(size * size * 4);
-  const height = new Float32Array(size * size), chance = new Float32Array(size * size);
-  const cellX = PERIOD / COLUMNS, cellZ = PERIOD / ROWS;
-  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
-    const [x, z] = bend(((i + 0.5) / size) * PERIOD, ((j + 0.5) / size) * PERIOD);
-    const row = Math.floor(z / cellZ), column = Math.floor(x / cellX);
-    let f1 = 1e9, f2 = 1e9, x1 = 0, z1 = 0, x2 = 0, z2 = 0, id = 0;
-    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-      const r = (row + dr + ROWS) % ROWS, c = (column + dc + COLUMNS) % COLUMNS, p = points[r * COLUMNS + c];
-      let dx = p[0] - x, dz = p[1] - z;
-      dx -= Math.round(dx / PERIOD) * PERIOD; dz -= Math.round(dz / PERIOD) * PERIOD;
-      const d = dx * dx + dz * dz;
-      if (d < f1) { f2 = f1; x2 = x1; z2 = z1; f1 = d; x1 = dx; z1 = dz; id = p[2]; } else if (d < f2) { f2 = d; x2 = dx; z2 = dz; }
-    }
-    const edge = (f2 - f1) / (2 * Math.hypot(x2 - x1, z2 - z1));
-    height[j * size + i] = edge < 0.06 ? edge / 0.06 : Math.max(0, 1 - (edge - 0.06) / 0.2);
-    chance[j * size + i] = id;
-  }
-  const h = (i, j) => height[((j + size) % size) * size + ((i + size) % size)];
-  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
-    const at = (j * size + i) * 4;
-    data[at] = 127.5 + THREE.MathUtils.clamp((h(i + 1, j) - h(i - 1, j)) * 1.1, -1, 1) * 127;
-    data[at + 1] = 127.5 + THREE.MathUtils.clamp((h(i, j + 1) - h(i, j - 1)) * 1.1, -1, 1) * 127;
-    data[at + 2] = height[j * size + i] * 255;
-    data[at + 3] = chance[j * size + i] * 255;
-  }
-  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = 8;
-  texture.needsUpdate = true;
-  return texture;
-}
+const LOOSE_GLSL = /* glsl */`
+  uniform float uBreak;
+  uniform vec2 uPad;
+  float looseness(vec2 at, float chance) { return clamp((uBreak * 1.55 - length(at - uPad) * 0.075 - fract(chance * 5.7) * 0.7) * 1.4, 0.0, 1.0); }
+`;
 
-const MOTION_GLSL = /* glsl */`
+const VERTEX = /* glsl */`
   attribute vec3 aCell;
   uniform vec4 uPointer;
   uniform vec4 uRipples[${RIPPLES}];
-  uniform float uSwell;
-  uniform float uBreak;
-  uniform vec2 uPad;
+  varying vec3 vSpot;
+  varying vec3 vLean;
+  varying float vRim;
   varying float vChance;
+  ${LOOSE_GLSL}
   float chance2(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
   mat3 spin(vec3 axis, float angle) {
     float s = sin(angle), c = cos(angle); vec3 t = axis * (1.0 - c);
@@ -161,232 +129,179 @@ const MOTION_GLSL = /* glsl */`
                 t.y * axis.x - s * axis.z, t.y * axis.y + c, t.y * axis.z + s * axis.x,
                 t.z * axis.x + s * axis.y, t.z * axis.y - s * axis.x, t.z * axis.z + c);
   }
+  void main() {
+    vec2 middle = aCell.xy;
+    float chance = fract(aCell.z + chance2(floor(middle * 0.5)) * 0.37);
+    vChance = chance;
+    vec3 at = position, n = normal;
+    #ifdef DEBRIS
+      // At lift-off the crust around the pad breaks up and is drawn into the air.
+      float loose = looseness(middle, aCell.z);
+      if (loose <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      mat3 tumble = spin(normalize(vec3(chance - 0.5, 0.4, chance2(middle) - 0.5)), loose * loose * (2.0 + chance * 7.0));
+      vec3 local = tumble * vec3(at.x - middle.x, at.y, at.z - middle.y) * (1.0 - loose * 0.55);
+      at = vec3(middle.x + local.x, local.y + loose * loose * (9.0 + chance * 16.0), middle.y + local.z);
+      n = tumble * n;
+    #else
+      float far = distance(vec3(middle.x, 0.0, middle.y), cameraPosition), flat_ = smoothstep(${(NEAR - 6).toFixed(1)}, ${NEAR.toFixed(1)}, far);
+      if (far > ${(NEAR + 1.5).toFixed(1)}) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      float rise = (chance - 0.5) * 0.05;
+      vec2 slope = (vec2(chance2(middle), chance2(middle.yx + 7.0)) - 0.5) * 0.06;
+      // The crust swells towards the pointer...
+      vec2 away = middle - uPointer.xy;
+      float swell = exp(-dot(away, away) * 0.2) * uPointer.z;
+      rise += swell * 0.34;
+      slope -= away * 0.4 * swell * 0.34;
+      // ...and carries rings outwards from taps, landings and quick movements.
+      for (int i = 0; i < ${RIPPLES}; i++) {
+        vec4 ring = uRipples[i];
+        if (ring.w <= 0.0) continue;
+        vec2 from = middle - ring.xy;
+        float d = max(length(from), 0.001), x = d - ring.z * 9.0, strength = ring.w * exp(-x * x * 0.22) * exp(-ring.z * 1.15);
+        rise += strength * cos(x * 1.5) * 0.42;
+        slope += (from / d) * -sin(x * 1.5) * strength * 0.42;
+      }
+      n = normalize(n - vec3(slope.x, 0.0, slope.y) * max(n.y, 0.0));
+      at.y = (at.y + rise + dot(at.xz - middle, slope)) * (1.0 - flat_) + 0.004;
+      n = normalize(mix(n, vec3(0.0, 1.0, 0.0), flat_ * 0.35));
+    #endif
+    vSpot = at;
+    vLean = n;
+    vRim = smoothstep(0.0, 0.06, position.y);
+    gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
+  }
 `;
+const PLAIN_VERTEX = 'varying vec3 vSpot; void main() { vSpot = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }';
 
-const SURFACE_PARS = /* glsl */`
-  varying vec3 vSaltWorld;
-  varying vec3 vSaltNormal;
+const SURFACE_GLSL = /* glsl */`
+  uniform sampler2D uCrystals, uCrust, uShade, uMirror;
+  uniform mat4 uMirrorMatrix;
+  uniform vec4 uShadeBox;
+  uniform float uMirrorOn, uShadeOn, uWet, uHaze;
+  uniform vec3 uSkyLight, uGroundLight, uKey, uKeyDir, uBack, uBackDir, uDeep;
+  varying vec3 vSpot;
+  ${SKY_GLSL}
+  // Lit salt, the wet film over it and the haze in front of it. \`dry\` is 1 on the rims and 0 in the dishes.
+  vec4 saltAt(vec3 n, float dry, float pale, float grit, vec3 view, float far) {
+    float sun = max(dot(n, uBackDir), 0.0), dim = 0.0;
+    if (uShadeOn > 0.0) {
+      // The shadows were drawn from above with the height of whatever casts them, so they blur with distance from it.
+      vec2 at = (vSpot.xz - uShadeBox.xy) / uShadeBox.zw + 0.5;
+      if (at.x > 0.0 && at.x < 1.0 && at.y > 0.0 && at.y < 1.0) {
+        vec2 rough = textureLod(uShade, at, 3.0).rg; float tall = rough.r > 0.004 ? rough.g / rough.r * 6.0 : 0.0;
+        float blur = clamp(log2(1.0 + tall * 2.4), 0.0, 4.2);
+        // Darkest at the foot, and all but gone where the top of a letter falls.
+        dim = textureLod(uShade, at, blur).r * uShadeOn * (1.0 - 0.72 * smoothstep(0.2, 3.3, tall));
+        sun *= 1.0 - dim * 0.95;
+      }
+    }
+    vec3 light = mix(uGroundLight, uSkyLight, n.y * 0.5 + 0.5) * (1.0 - dim * vec3(0.30, 0.25, 0.14)) + uKey * max(dot(n, uKeyDir), 0.0) + uBack * sun;
+    vec3 c = vec3(0.80, 0.84, 0.90) * pale * light;
+    // Glints off single crystals.
+    float glint = pow(max(dot(reflect(-uBackDir, n), view), 0.0), 26.0);
+    c += uBack * glint * grit * sun * 3.0;
+    gl_FragColor = vec4(c, 1.0);
+    #include <tonemapping_fragment>
+    c = gl_FragColor.rgb;
+    // Brine lies in a thin film over the crust, so at a low angle it mirrors the sky.
+    float facing = max(dot(normalize(n + vec3(0.0, 1.4, 0.0)), view), 0.0), k = 1.0 - facing, film = (0.03 + 0.97 * k * k * k * k * k) * uWet * mix(1.0, 0.42, dry);
+    vec3 bounce = reflect(-view, normalize(n + vec3(0.0, 2.2, 0.0)));
+    bounce.y = abs(bounce.y);
+    vec3 seen = skyBase(bounce);
+    if (uMoonLight > 0.0) seen += uMoonTint * uMoonLight * 0.62 * (1.0 - smoothstep(0.45, 1.5, acos(clamp(dot(bounce, uMoon.xyz), -1.0, 1.0)) / uMoon.w));
+    if (uMirrorOn > 0.0) {
+      vec4 m = uMirrorMatrix * vec4(vSpot.x, 0.0, vSpot.z, 1.0);
+      vec4 image = texture2D(uMirror, m.xy / m.w + n.xz * vec2(0.03, 0.05));
+      seen = mix(seen, image.rgb, image.a * uMirrorOn);
+    }
+    c = mix(c, seen, clamp(film, 0.0, 1.0));
+    // Far away the crust dissolves into the horizon.
+    return vec4(mix(c, skyBase(-view) + bloom(-view), 1.0 - exp(-far * uHaze)), 1.0);
+  }
+`;
+const TILE_FRAGMENT = /* glsl */`
+  varying vec3 vLean;
   varying float vRim;
+  varying float vChance;
+  ${SURFACE_GLSL}
+  void main() {
+    vec3 toEye = cameraPosition - vSpot; float far = length(toEye); vec3 view = toEye / far, n = normalize(vLean);
+    // The walls of the cracks are steep, so height moves the pattern along too; seen from above alone it would smear.
+    vec2 at = vSpot.xz + vSpot.y * vec2(0.83, 0.61);
+    vec4 fine = texture2D(uCrystals, at * 0.78), broad = texture2D(uCrystals, at.yx * 0.093 + 0.37);
+    float close = 1.0 - smoothstep(7.0, 19.0, far);
+    // Smooth, fine-grained salt in the dishes; loose, coarse crystals heaped along the rims.
+    vec2 lean = (fine.rg - 0.5) * mix(0.16, 0.62, vRim) * close + (broad.rg - 0.5) * mix(0.10, 0.28, vRim);
+    n = normalize(n + vec3(lean.x, 0.0, lean.y));
+    float dry = clamp(vRim + (broad.b - 0.5) * 0.7, 0.0, 1.0);
+    float pale = mix(0.86, 1.12, dry) * (1.0 + (fine.b - 0.52) * mix(0.16, 0.34, vRim) * close + (broad.b - 0.52) * 0.26) * (0.94 + vChance * 0.12);
+    gl_FragColor = saltAt(n, dry, pale * smoothstep(-0.32, -0.02, vSpot.y) , step(0.9, fine.a) * close, view, far);
+    #include <colorspace_fragment>
+  }
+`;
+const PLAIN_FRAGMENT = /* glsl */`
+  ${LOOSE_GLSL}
+  ${SURFACE_GLSL}
+  uniform vec2 uField;
+  void main() {
+    vec3 toEye = cameraPosition - vSpot; float far = length(toEye); vec3 view = toEye / far;
+    vec4 crust = texture2D(uCrust, vSpot.xz / ${PERIOD.toFixed(1)}), broad = texture2D(uCrystals, vSpot.zx * 0.093 + 0.37);
+    // Closer than this, and as far to each side as the camera can see, the real polygons take over.
+    if (far < ${(NEAR - 0.5).toFixed(1)} && abs(vSpot.x) < (uField.x - vSpot.z) * uField.y + ${(EDGE - 1.6).toFixed(1)} && vSpot.z < uField.x) discard;
+    vec2 lean = (crust.rg - 0.5) * 1.5 + (vec2(crust.a, fract(crust.a * 7.0)) - 0.5) * 0.06 + (broad.rg - 0.5) * 0.25;
+    vec3 n = normalize(vec3(-lean.x, 1.0, -lean.y));
+    float dry = clamp(smoothstep(0.1, 0.9, crust.b) + (broad.b - 0.5) * 0.5, 0.0, 1.0), crack = smoothstep(0.0, 0.35, crust.b + 0.18);
+    vec4 c = saltAt(n, dry, mix(0.86, 1.12, dry) * (0.94 + crust.a * 0.12) * (1.0 + (broad.b - 0.52) * 0.26), 0.0, view, far);
+    float gone = uBreak > 0.0 ? smoothstep(0.0, 0.12, looseness(vSpot.xz, crust.a)) : 0.0;
+    gl_FragColor = vec4(mix(c.rgb, uDeep, gone * 0.8), 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+const BRINE_FRAGMENT = /* glsl */`
+  ${SURFACE_GLSL}
+  void main() {
+    vec3 view = normalize(cameraPosition - vSpot);
+    vec2 chop = texture2D(uCrystals, vSpot.xz * 0.05 + uSkyTime * 0.004).rg - 0.5;
+    vec3 n = normalize(vec3(chop.x * 0.1, 1.0, chop.y * 0.1)), bounce = reflect(-view, n);
+    float k = 1.0 - max(dot(view, n), 0.0);
+    gl_FragColor = vec4(mix(uDeep * 0.8, skyBase(vec3(bounce.x, abs(bounce.y), bounce.z)), 0.06 + 0.7 * k * k * k * k), 1.0);
+    #include <colorspace_fragment>
+  }
 `;
 
-export function createSalt(sky, { detail = 1 } = {}) {
-  const points = seeds();
-  const list = cells(points);
-  const crust = crustTexture(points, 512);
+export function createSalt(renderer, sky, { detail = 1 } = {}) {
+  const points = seeds(), list = cells(points);
+  const crust = bakeCrust(renderer, detail < 1 ? 1024 : 2048, { points, columns: COLUMNS, rows: ROWS, period: PERIOD });
+  const crystals = bakeCrystals(renderer, detail < 1 ? 512 : 1024);
+  const color = () => ({ value: new THREE.Color() });
   const uniforms = {
     ...sky.uniforms,
-    uPointer: { value: new THREE.Vector4(0, 0, 0, 0) },
-    uRipples: { value: Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, 9, 0)) },
-    uSwell: { value: 0 }, uBreak: { value: 0 }, uPad: { value: new THREE.Vector2() },
-    uCrust: { value: crust },
+    uPointer: { value: new THREE.Vector4(0, 0, 0, 0) }, uRipples: { value: Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, 9, 0)) },
+    uBreak: { value: 0 }, uPad: { value: new THREE.Vector2() }, uField: { value: new THREE.Vector2() },
+    uCrystals: { value: crystals.texture }, uCrust: { value: crust.texture },
+    uShade: { value: null }, uShadeBox: { value: new THREE.Vector4(1.5, 6.5, 36, 18) }, uShadeOn: { value: 0 },
     uMirror: { value: null }, uMirrorMatrix: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 },
-    uWet: { value: 0.8 }, uHaze: { value: 0.012 }, uSparkle: { value: 0.5 },
-    uFoot: { value: null }, uFootBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uFootOn: { value: 0 },
+    uWet: { value: 0.8 }, uHaze: { value: 0.012 }, uDeep: color(),
+    uSkyLight: color(), uGroundLight: color(), uKey: color(), uKeyDir: { value: new THREE.Vector3(0, 1, 0) }, uBack: color(), uBackDir: { value: new THREE.Vector3(0, 1, 0) },
   };
-
-  const surface = (material, { tiles }) => {
-    material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${SURFACE_PARS}\n${tiles ? MOTION_GLSL : ''}`)
-        .replace('#include <beginnormal_vertex>', /* glsl */`
-          vec3 objectNormal = normal;
-          ${tiles ? /* glsl */`
-          vec2 saltCell = aCell.xy + instanceMatrix[3].xz;
-          float saltChance = fract(aCell.z + chance2(floor(saltCell * 0.5)) * 0.37);
-          vChance = saltChance;
-          float rise = (saltChance - 0.5) * 0.05;
-          vec2 slope = (vec2(chance2(saltCell), chance2(saltCell.yx + 7.0)) - 0.5) * 0.06;
-          // The crust swells towards the pointer...
-          vec2 away = saltCell - uPointer.xy;
-          float swell = exp(-dot(away, away) * 0.2) * uPointer.z;
-          rise += swell * 0.34;
-          slope -= away * 0.4 * swell * 0.34;
-          // ...and carries rings outwards from taps, landings and quick movements.
-          for (int i = 0; i < ${RIPPLES}; i++) {
-            vec4 ring = uRipples[i];
-            if (ring.w <= 0.0) continue;
-            vec2 from = saltCell - ring.xy;
-            float d = max(length(from), 0.001);
-            float x = d - ring.z * 9.0;
-            float strength = ring.w * exp(-x * x * 0.22) * exp(-ring.z * 1.15);
-            rise += strength * cos(x * 1.5) * 0.42;
-            slope += (from / d) * -sin(x * 1.5) * strength * 0.42;
-          }
-          objectNormal = normalize(objectNormal - vec3(slope.x, 0.0, slope.y) * max(objectNormal.y, 0.0));
-          // At lift-off the crust around the pad breaks up and is drawn into the air.
-          float padDistance = length(saltCell - uPad);
-          float loose = clamp((uBreak * 1.55 - padDistance * 0.075 - fract(saltChance * 5.7) * 0.7) * 1.4, 0.0, 1.0);
-          mat3 tumble = mat3(1.0);
-          if (loose > 0.0) {
-            tumble = spin(normalize(vec3(saltChance - 0.5, 0.4, chance2(saltCell) - 0.5)), loose * loose * (2.0 + saltChance * 7.0));
-            objectNormal = tumble * objectNormal;
-          }` : ''}
-        `)
-        .replace('#include <begin_vertex>', /* glsl */`
-          vec3 transformed = position;
-          ${tiles ? /* glsl */`
-          vec2 offset = position.xz - aCell.xy;
-          transformed.y += rise + dot(offset, slope);
-          if (loose > 0.0) {
-            vec3 local = tumble * vec3(offset.x, transformed.y, offset.y) * (1.0 - loose * 0.55);
-            transformed = vec3(aCell.x + local.x, local.y + loose * loose * (9.0 + saltChance * 16.0), aCell.y + local.z);
-          }` : ''}
-        `)
-        .replace('#include <project_vertex>', /* glsl */`
-          #include <project_vertex>
-          vec4 saltWorld = vec4(transformed, 1.0);
-          #ifdef USE_INSTANCING
-            saltWorld = instanceMatrix * saltWorld;
-          #endif
-          vSaltWorld = (modelMatrix * saltWorld).xyz;
-          vSaltNormal = objectNormal;
-          vRim = ${tiles ? 'smoothstep(0.0, 0.06, position.y)' : '0.0'};
-        `);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', /* glsl */`
-          #include <common>
-          ${SURFACE_PARS}
-          ${tiles ? 'varying float vChance;' : ''}
-          ${SKY_GLSL}
-          uniform sampler2D uCrust;
-          uniform sampler2D uMirror;
-          uniform mat4 uMirrorMatrix;
-          uniform float uMirrorOn;
-          uniform float uWet;
-          uniform float uHaze;
-          uniform float uSparkle;
-          uniform sampler2D uFoot;
-          uniform vec4 uFootBox;
-          uniform float uFootOn;
-          vec3 saltNormal;
-          float saltShade;
-          float saltDry;
-          vec4 saltSeen;
-          vec4 saltHaze;
-        `)
-        .replace('#include <normal_fragment_begin>', /* glsl */`
-          #include <normal_fragment_begin>
-          {
-            float far = length(vSaltWorld - cameraPosition);
-            vec3 n = normalize(vSaltNormal);
-            ${tiles ? /* glsl */`
-            // Salt crystals, only where they are big enough on screen to read.
-            float close = smoothstep(24.0, 5.0, far);
-            vec3 coarse = texture2D(uNoiseMap, vSaltWorld.xz * 0.9).rgb - 0.5;
-            vec3 fine = texture2D(uNoiseMap, vSaltWorld.zx * 3.1).rgb - 0.5;
-            n = normalize(n + vec3(coarse.b * 0.22 + fine.b * 0.5, 0.0, coarse.g * 0.22 + fine.g * 0.4) * close);
-            saltDry = clamp(vRim + coarse.b * 0.5 * close, 0.0, 1.0);
-            saltShade = mix(0.82, 1.12, saltDry) * (1.0 + (fine.b * 0.5 + coarse.b * 0.25) * close) * (0.93 + vChance * 0.14);
-            ` : /* glsl */`
-            vec4 crust = texture2D(uCrust, vSaltWorld.xz / ${PERIOD.toFixed(1)});
-            vec2 lean = (crust.rg - 0.5) * 2.0;
-            n = normalize(vec3(-lean.x * 0.8 + (crust.a - 0.5) * 0.05, 1.0, -lean.y * 0.8 + (fract(crust.a * 7.0) - 0.5) * 0.05));
-            saltDry = smoothstep(0.1, 0.9, crust.b);
-            saltShade = mix(0.82, 1.12, saltDry) * (0.93 + crust.a * 0.14);
-            `}
-            saltNormal = n;
-            normal = normalize((viewMatrix * vec4(n, 0.0)).xyz);
-          }
-        `)
-        .replace('#include <color_fragment>', /* glsl */`
-          #include <color_fragment>
-        `)
-        .replace('#include <opaque_fragment>', /* glsl */`
-          {
-            vec3 view = normalize(cameraPosition - vSaltWorld);
-            float far = length(vSaltWorld - cameraPosition);
-            outgoingLight *= saltShade;
-            if (uFootOn > 0.0) {
-              vec2 foot = (vSaltWorld.xz - uFootBox.xy) / uFootBox.zw + 0.5;
-              if (all(greaterThan(foot, vec2(0.0))) && all(lessThan(foot, vec2(1.0)))) outgoingLight *= 1.0 - texture2D(uFoot, foot).a * uFootOn;
-            }
-            // Brine lies in a thin film over the crust, so at a low angle it mirrors the sky.
-            float facing = max(dot(normalize(saltNormal + vec3(0.0, 1.4, 0.0)), view), 0.0);
-            float mirror = (0.03 + 0.97 * pow(1.0 - facing, 5.0)) * uWet * mix(1.0, 0.45, saltDry);
-            vec3 bounce = reflect(-view, normalize(saltNormal + vec3(0.0, 2.2, 0.0)));
-            bounce.y = abs(bounce.y);
-            vec3 seen = skyBase(bounce);
-            if (uMoonLight > 0.0) {
-              vec3 spread = normalize(bounce - uMoon.xyz * dot(bounce, uMoon.xyz) + vec3(0.0001));
-              float off = acos(clamp(dot(bounce, uMoon.xyz), -1.0, 1.0)) / uMoon.w;
-              seen += uMoonTint * uMoonLight * 0.62 * smoothstep(1.5, 0.45, off);
-            }
-            if (uMirrorOn > 0.0) {
-              vec4 m = uMirrorMatrix * vec4(vSaltWorld.x, 0.0, vSaltWorld.z, 1.0);
-              vec4 image = texture2D(uMirror, m.xy / m.w + saltNormal.xz * vec2(0.03, 0.05));
-              seen = mix(seen, image.rgb, image.a * uMirrorOn);
-            }
-            saltSeen = vec4(seen, clamp(mirror, 0.0, 1.0));
-            // Far away the crust dissolves into the horizon.
-            saltHaze = vec4(skyBase(vec3(-view.x, 0.0, -view.z)), 1.0 - exp(-far * uHaze));
-          }
-          #include <opaque_fragment>
-        `)
-        // The sky skips tone mapping, so its reflection and the haze are laid on afterwards.
-        .replace('#include <tonemapping_fragment>', /* glsl */`
-          #include <tonemapping_fragment>
-          gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, saltSeen.rgb, saltSeen.a), saltHaze.rgb, saltHaze.a);
-        `);
-    };
-    material.customProgramCacheKey = () => (tiles ? 'salt-tiles' : 'salt-plain');
-    return material;
-  };
-
-  const salt = new THREE.Color(0xe9ecf3);
-  const tileMaterial = surface(new THREE.MeshStandardMaterial({ color: salt, roughness: 0.62, metalness: 0 }), { tiles: true });
-  const plainMaterial = surface(new THREE.MeshStandardMaterial({ color: salt, roughness: 0.7, metalness: 0 }), { tiles: false });
-
+  const material = (vertexShader, fragmentShader, defines = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, defines });
   const group = new THREE.Group();
-  const near = tileGeometry(list, PROFILE, 2), back = tileGeometry(list, PROFILE_FAR, 1);
-  const patches = (geometry, spots) => {
-    const mesh = new THREE.InstancedMesh(geometry, tileMaterial, spots.length);
-    const matrix = new THREE.Matrix4();
-    spots.forEach(([x, z], i) => mesh.setMatrixAt(i, matrix.makeTranslation(x, 0, z)));
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    group.add(mesh);
-    return mesh;
+  const add = (geometry, own, order) => { const mesh = new THREE.Mesh(geometry, own); mesh.frustumCulled = false; mesh.renderOrder = order; group.add(mesh); return mesh; };
+
+  // Real polygons only where the camera can see them, and finest right in front of it.
+  const LODS = detail < 1 ? [[9, { profile: FINE, split: 1 }], [99, { profile: COARSE, split: 1 }]] : [[8, { profile: FINE, split: 3 }], [13, { profile: FINE, split: 2 }], [99, { profile: COARSE, split: 2 }]];
+  const tiles = add(new THREE.BufferGeometry(), material(VERTEX, TILE_FRAGMENT), 0);
+  // `eye` is how far back the camera stands and `spread` how much wider the view gets with each unit of distance.
+  const fit = (eye, spread) => {
+    const front = eye + 1.5;
+    uniforms.uField.value.set(front, spread);
+    tiles.geometry.dispose();
+    tiles.geometry = crustGeometry(list, (x, z) => z < front && z > eye - NEAR - 1.5 && Math.abs(x) < (front - z) * spread + EDGE, (x, z) => LODS.find(([within]) => eye - z < within)[1]);
   };
-  // Three patches across and two deep: fine ones in front, coarser ones behind the name.
-  const across = detail < 1 ? [-PERIOD, 0] : [-1.5 * PERIOD, -0.5 * PERIOD, 0.5 * PERIOD];
-  const left = across[0], right = across[across.length - 1] + PERIOD;
-  patches(near, across.map(x => [x, FRONT]));
-  patches(back, across.map(x => [x, FRONT - PERIOD]));
-  // The last strip runs under the camera, for the climb.
-  patches(back, across.map(x => [x, FRONT + PERIOD]));
-
+  const debris = add(crustGeometry(list, (x, z) => Math.hypot(x, z) < PAD + 4, () => ({ profile: COARSE, split: 1 })), material(VERTEX, TILE_FRAGMENT, { DEBRIS: '' }), 0);
   const REACH = 700;
-  const shape = new THREE.Shape([[-REACH, -REACH], [REACH, -REACH], [REACH, REACH], [-REACH, REACH]].map(([x, z]) => new THREE.Vector2(x, z)));
-  const front = FRONT + 2 * PERIOD, rear = FRONT - PERIOD;
-  shape.holes.push(new THREE.Path([[left, rear], [left, front], [right, front], [right, rear]].map(([x, z]) => new THREE.Vector2(x, z))));
-  const plain = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(Math.PI / 2).scale(1, -1, 1), plainMaterial);
-  plain.geometry.computeVertexNormals();
-  plainMaterial.side = THREE.DoubleSide;
-  plain.receiveShadow = false;
-  group.add(plain);
-
+  add(new THREE.PlaneGeometry(REACH * 2, REACH * 2).rotateX(-Math.PI / 2).translate(0, -0.015, 0), material(PLAIN_VERTEX, PLAIN_FRAGMENT), 1);
   // Still, dark brine down in the cracks.
-  const brine = new THREE.Mesh(new THREE.PlaneGeometry(right - left, front - rear).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-    uniforms: Object.assign({ uDeep: { value: new THREE.Color() } }, uniforms),
-    vertexShader: 'varying vec3 vWater; void main() { vWater = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWater, 1.0); }',
-    fragmentShader: /* glsl */`
-      varying vec3 vWater;
-      uniform vec3 uDeep;
-      ${SKY_GLSL}
-      void main() {
-        vec3 view = normalize(vWater - cameraPosition);
-        vec2 chop = texture2D(uNoiseMap, vWater.xz * 0.11 + uSkyTime * 0.006).rg + texture2D(uNoiseMap, vWater.zx * 0.27 - uSkyTime * 0.009).gb - 1.0;
-        vec3 n = normalize(vec3(chop.x * 0.16, 1.0, chop.y * 0.16));
-        vec3 bounce = reflect(view, n);
-        bounce.y = abs(bounce.y);
-        vec3 c = mix(uDeep, skyBase(bounce), 0.08 + 0.92 * pow(1.0 - max(dot(-view, n), 0.0), 4.0));
-        gl_FragColor = vec4(c + uMoonTint * uMoonLight * pow(max(dot(bounce, uMoon.xyz), 0.0), 60.0) * 0.8, 1.0);
-        #include <colorspace_fragment>
-      }`,
-  }));
-  brine.position.set((left + right) / 2, -0.12, (front + rear) / 2);
-  group.add(brine);
-
-  return { group, uniforms, tileMaterial, plainMaterial, brine, dispose() { near.dispose(); back.dispose(); crust.dispose(); } };
+  const brine = add(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2).translate(0, -0.13, 24), material(PLAIN_VERTEX, BRINE_FRAGMENT), 2);
+  return { group, fit, uniforms, tiles, debris, brine, crystals, ready: Promise.all([crust.ready, crystals.ready]), dispose() { group.children.forEach(mesh => { mesh.geometry.dispose(); mesh.material.dispose(); }); crust.dispose(); crystals.dispose(); } };
 }

@@ -1,18 +1,22 @@
-// Works out how much sky each vertex of the project miniatures can see, and writes src/assets/shading.bin.
+// Works out how much sky each vertex of the painted models can see, and writes src/assets/shading.bin (the
+// project miniatures) and src/assets/ship.bin (the mothership).
 //   npm i --no-save three-mesh-bvh && node scripts/bake-shading.mjs
-// Run it again after changing anything in src/three/world/miniatures. The file starts with one vertex count
-// per miniature; the site ignores shading whose count no longer matches its model.
-import { writeFileSync } from 'node:fs';
+// Run it again after changing anything in src/three/world/miniatures or src/three/ship.js. Each file starts with
+// one vertex count per model; the site ignores shading whose count no longer matches its model.
+import { readFileSync, writeFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { MINIATURES, buildMiniature } from '../src/three/world/miniatures/index.js';
+import { readBandit } from '../src/three/world/bandit.js';
+import { BRIDGE, buildShip } from '../src/three/ship.js';
 
-const RAYS = 56, REACH = 0.75, started = Date.now();
-const ray = new THREE.Ray(), n = new THREE.Vector3(), counts = [], bytes = [];
+const RAYS = 56, ray = new THREE.Ray(), n = new THREE.Vector3();
 const rays = Array.from({ length: RAYS }, (_, s) => { const a = s * 2.39996, b = 1 - (2 * (s + 0.5)) / RAYS, flat = Math.sqrt(1 - b * b); return new THREE.Vector3(Math.cos(a) * flat, b, Math.sin(a) * flat); });
-for (const id of MINIATURES) {
-  const parts = buildMiniature(id, 0xffffff), position = [], index = [];
-  for (const { geometry, pivot } of parts) {
+
+// One byte per vertex for every part in `parts`, each a { geometry, pivot }. `around` only casts shade.
+function shade(parts, reach, around = []) {
+  const position = [], index = [];
+  for (const { geometry, pivot } of [...parts, ...around]) {
     const base = position.length / 3, p = geometry.attributes.position;
     for (let i = 0; i < p.count; i++) position.push(p.getX(i) + pivot[0], p.getY(i) + pivot[1], p.getZ(i) + pivot[2]);
     for (let i = 0; i < geometry.index.count; i++) index.push(geometry.index.getX(i) + base);
@@ -21,9 +25,8 @@ for (const id of MINIATURES) {
   whole.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   whole.setIndex(index);
   const bvh = new MeshBVH(whole);
-  let count = 0;
-  for (const { geometry, pivot } of parts) {
-    const p = geometry.attributes.position, normals = geometry.attributes.normal, ao = new Float32Array(p.count);
+  return parts.map(({ geometry, pivot }) => {
+    const p = geometry.attributes.position, normals = geometry.attributes.normal, open = new Uint8Array(p.count);
     for (let i = 0; i < p.count; i++) {
       n.fromBufferAttribute(normals, i);
       ray.origin.set(p.getX(i) + pivot[0], p.getY(i) + pivot[1], p.getZ(i) + pivot[2]).addScaledVector(n, 0.004);
@@ -31,15 +34,30 @@ for (const id of MINIATURES) {
       for (const way of rays) {
         ray.direction.copy(way).add(n).normalize();
         const hit = bvh.raycastFirst(ray, THREE.DoubleSide);
-        if (hit && hit.distance < REACH) hidden += 1 - (hit.distance / REACH) ** 0.55;
+        if (hit && hit.distance < reach) hidden += 1 - (hit.distance / reach) ** 0.55;
       }
-      ao[i] = 1 - hidden / RAYS;
+      open[i] = Math.round(Math.min(1, Math.max(0, 1 - hidden / RAYS)) * 255);
     }
-    bytes.push(Uint8Array.from(ao, v => Math.round(Math.min(1, Math.max(0, v)) * 255)));
-    count += p.count;
-  }
-  counts.push(count);
+    return open;
+  });
 }
-const file = Buffer.concat([Buffer.from(Uint32Array.from(counts).buffer), ...bytes.map(array => Buffer.from(array.buffer))]);
-writeFileSync(new URL('../src/assets/shading.bin', import.meta.url), file);
-console.log(MINIATURES.map((id, i) => `${id} ${counts[i]}`).join(', '), `= ${(file.length / 1024).toFixed(0)} KB in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+function save(file, names, models, started) {
+  const counts = models.map(arrays => arrays.reduce((sum, array) => sum + array.length, 0));
+  const bytes = Buffer.concat([Buffer.from(Uint32Array.from(counts).buffer), ...models.flat().map(array => Buffer.from(array.buffer))]);
+  writeFileSync(new URL(`../src/assets/${file}`, import.meta.url), bytes);
+  console.log(`${file}:`, names.map((name, i) => `${name} ${counts[i]}`).join(', '), `= ${(bytes.length / 1024).toFixed(0)} KB in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+}
+
+const only = process.argv[2];
+if (only !== 'ship') {
+  const started = Date.now();
+  save('shading.bin', MINIATURES, MINIATURES.map(id => shade(buildMiniature(id, 0xffffff), 0.75)), started);
+}
+if (only !== 'miniatures') {
+  const started = Date.now(), ship = buildShip(), at = [0, 0, 0];
+  // The helmet that makes the bridge shades the hull around it. The parts that move are shaded on their own.
+  const file = readFileSync(new URL('../src/assets/bandit.bin', import.meta.url));
+  const { helmet } = readBandit(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+  helmet.translate(0, -BRIDGE.middle, 0).rotateY(Math.PI / 2).scale(BRIDGE.size, BRIDGE.size, BRIDGE.size).translate(BRIDGE.x, BRIDGE.y, 0);
+  save('ship.bin', Object.keys(ship), Object.entries(ship).map(([name, geometry]) => shade([{ geometry, pivot: at }], name === 'hull' ? 0.9 : 0.6, name === 'hull' ? [{ geometry: helmet, pivot: at }] : [])), started);
+}

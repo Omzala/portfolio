@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, GraduationCap, ListChecks, Lock, MapPin, Plane, Rocket, Sofa, TrendingUp, Wallet } from 'lucide-react';
 import { FadeUp, Github, Magnetic, RevealText } from '../components/ui.jsx';
@@ -9,8 +9,29 @@ import { live } from '../three/world/live.js';
 const icons = { sofa: Sofa, map: MapPin, plane: Plane, rocket: Rocket, tasks: ListChecks, trend: TrendingUp, cap: GraduationCap, wallet: Wallet, calendar: CalendarDays };
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 // How much of a screen each project gets to itself, and the pause before the first and after the last.
-const STEP = 0.62;
+const STEP = 0.8;
 const REST = 0.3;
+
+// One project in the index. Only the one opening, the one closing and the one whose features are being pointed out
+// are drawn again as the page scrolls.
+const Project = memo(function Project({ item, i, on, feature, go, point, hover }) {
+  return <li className={on ? 'project on' : 'project'} style={{ '--tone': item.color }}>
+    <h3><button type="button" aria-expanded={on} aria-controls={`project-${item.id}`} onClick={() => go(i)}>{item.name}</button></h3>
+    <div className="project-more" id={`project-${item.id}`} role="region" aria-label={item.name} aria-hidden={!on}>
+      <div className="project-body">
+        <p className="project-type">{item.type}</p>
+        <p className="project-about">{item.description}</p>
+        <ul className="features" onPointerEnter={() => hover(true)} onPointerLeave={() => hover(false)}>
+          {item.features.map((text, f) => <li key={text} className={feature === f ? 'lit' : ''} onPointerEnter={() => point(f)} onClick={() => point(f)}>{text}</li>)}
+        </ul>
+        <p className="project-facts"><b>{item.role}</b>{item.tags.map(tag => <span key={tag}>{tag}</span>)}</p>
+        {item.url
+          ? <Magnetic><a className="btn btn-salt" href={item.url} target="_blank" rel="noreferrer" tabIndex={on ? 0 : -1}>{item.url.includes('github.com') ? 'Explore the code' : 'Visit the site'} <ArrowUpRight size={18} aria-hidden="true" /></a></Magnetic>
+          : <p className="private-note"><Lock size={15} aria-hidden="true" /> Business application, so there’s no public demo</p>}
+      </div>
+    </div>
+  </li>;
+});
 
 // Nine projects in orbit. The stage pins to the screen while scrolling moves through the list: the 3D world
 // brings each project's miniature round, and its story opens in the index beside it.
@@ -53,15 +74,16 @@ export default function Work({ flat }) {
     return () => window.removeEventListener('resize', place);
   }, []);
 
-  const yFor = i => {
+  const yFor = useCallback(i => {
     const rect = wrap.current.getBoundingClientRect(), pinned = wrap.current.firstElementChild.offsetHeight;
     return window.scrollY + rect.top + ((i + (i ? REST : 0)) / (last + REST * 2 || 1)) * (rect.height - pinned);
-  };
-  const go = i => glideToY(yFor(clamp(i, 0, last)));
+  }, [last]);
+  const go = useCallback(i => glideToY(yFor(clamp(i, 0, last))), [yFor, last]);
   const choose = item => { setFilter(item); setFeature(-1); requestAnimationFrame(() => scrollToY(yFor(0))); };
 
   // Pointing at a feature lights up the prop that stands for it. Each project also runs through its three once.
   const point = useCallback(value => { setFeature(value); live.work.feature = value; }, []);
+  const hover = useCallback(on => { hovering.current = on; if (!on) point(-1); }, [point]);
   // Cleared as the new project is committed, so it can never undo a hover that comes right after.
   useLayoutEffect(() => { point(-1); }, [project.id, point]);
   useEffect(() => {
@@ -94,25 +116,7 @@ export default function Work({ flat }) {
             {filters.map(item => <button type="button" key={item} className={filter === item ? 'filter active' : 'filter'} aria-pressed={filter === item} onClick={() => choose(item)}>{item} <small>{projects.filter(entry => item === 'All' || entry.filter === item).length}</small></button>)}
           </div>
           <ol className="projects">
-            {list.map((item, i) => {
-              const on = item === project;
-              return <li key={item.id} className={on ? 'project on' : 'project'} style={{ '--tone': item.color }}>
-                <h3><button type="button" aria-expanded={on} aria-controls={`project-${item.id}`} onClick={() => go(i)}>{item.name}</button></h3>
-                <div className="project-more" id={`project-${item.id}`} role="region" aria-label={item.name} aria-hidden={!on}>
-                  <div className="project-body">
-                    <p className="project-type">{item.type}</p>
-                    <p className="project-about">{item.description}</p>
-                    <ul className="features" onPointerEnter={() => { hovering.current = true; }} onPointerLeave={() => { hovering.current = false; point(-1); }}>
-                      {item.features.map((text, f) => <li key={text} className={on && feature === f ? 'lit' : ''} onPointerEnter={() => point(f)} onClick={() => point(f)}>{text}</li>)}
-                    </ul>
-                    <p className="project-facts"><b>{item.role}</b>{item.tags.map(tag => <span key={tag}>{tag}</span>)}</p>
-                    {item.url
-                      ? <Magnetic><a className="btn btn-salt" href={item.url} target="_blank" rel="noreferrer" tabIndex={on ? 0 : -1}>{item.url.includes('github.com') ? 'Explore the code' : 'Visit the site'} <ArrowUpRight size={18} aria-hidden="true" /></a></Magnetic>
-                      : <p className="private-note"><Lock size={15} aria-hidden="true" /> Business application, so there’s no public demo</p>}
-                  </div>
-                </div>
-              </li>;
-            })}
+            {list.map((item, i) => <Project key={item.id} item={item} i={i} on={item === project} feature={item === project ? feature : -1} go={go} point={point} hover={hover} />)}
           </ol>
           <div className="work-nav">
             <button type="button" className="icon-btn" onClick={() => go(index - 1)} disabled={index <= 0} aria-label="Previous project"><ArrowUp size={19} /></button>

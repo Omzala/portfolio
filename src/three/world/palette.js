@@ -5,7 +5,7 @@ import * as THREE from 'three';
 const SKIES = {
   // Moonrise over the salt: slate at the horizon, the pink "belt of Venus" above it, then periwinkle.
   dusk: {
-    horizon: 0x7d90c0, band: 0xf0b8a8, upper: 0x8099cf, zenith: 0x1f3176, stops: [0.1, 0.24, 0.46], glow: 0x3c2c26, glowSize: 3, cirrus: 0.34,
+    horizon: 0x7d90c0, band: 0xf0b8a8, upper: 0x8099cf, zenith: 0x1f3176, stops: [0.1, 0.24, 0.46], glow: 0x3c2c26, glowSize: 3, cirrus: 0.24,
     moon: 0xfff1de, moonLight: 0.66, stars: 0, key: 0xfff0e6, keyLight: 2.7, back: 0xfff1de, backLight: 2.2, sky: 0x8fa9e4, ground: 0x9a90b4, fill: 0.5, rim: 0x8fa9e4, brine: 0x3f4f86, foot: 0xa3a2c2, wet: 0.8,
   },
   // The same evening from above the weather.

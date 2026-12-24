@@ -32,32 +32,97 @@ export function readBandit(buffer) {
   }));
 }
 
-// Straight-edged markings are drawn per pixel, so they stay crisp however close the camera gets.
-const MARKED = ['torso', 'helmet', 'upperArm', 'pack'];
+// Everything painted on Bandit is worked out per pixel from the same shapes the parts were sculpted with, so an
+// edge is as sharp as the screen however close the camera gets.
+const MARKED = ['torso', 'helmet', 'upperArm', 'pack', 'leg', 'foreArm', 'head', 'tail'];
 const linear = hex => `vec3(${new THREE.Color(hex).toArray().map(v => v.toFixed(4)).join(', ')})`;
 const MARKINGS_GLSL = /* glsl */`
   const vec3 RED = ${linear(0xc8382b)}; const vec3 WHITE = ${linear(0xf0eeec)}; const vec3 INDIGO = ${linear(0x262f66)};
-  float fill(float d) { float w = max(fwidth(d), 0.0008); return smoothstep(w, -w, d); }
+  const vec3 FUR = ${linear(0x928ea9)}; const vec3 MASK = ${linear(0x221f38)}; const vec3 LIGHT = ${linear(0xf3f1f7)}; const vec3 NOSE = ${linear(0x131119)};
+  // Measures how fast a distance changes from one pixel to the next, so neighbours must all get to the call: work
+  // out every edge of a part before choosing between them, never inside the choice.
+  float fill(float d) { return clamp(0.5 - d / max(fwidth(d), 0.0005), 0.0, 1.0); }
   float rodAt(vec3 p, vec3 a, vec3 b, float ra, float rb) { vec3 ab = b - a; float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0); return length(p - a - ab * t) - mix(ra, rb, t); }
-  vec3 markings(vec3 c, vec3 p, float part) {
-    if (part < 0.5) return c;
+  float ringAt(vec3 p, vec3 at, float radius, float tube) { p -= at; return length(vec2(length(p.xz) - radius, p.y)) - tube; }
+
+  // Fur: strands combed along one direction, fading out before they get finer than the pixels.
+  float chance(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  float strands(vec2 p) {
+    vec2 w = fwidth(p); float seen = clamp(1.6 - max(w.x, w.y) * 2.2, 0.0, 1.0);
+    if (seen <= 0.0) return 0.5;
+    vec2 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f);
+    return mix(0.5, mix(mix(chance(i), chance(i + vec2(1.0, 0.0)), f.x), mix(chance(i + vec2(0.0, 1.0)), chance(i + vec2(1.0, 1.0)), f.x), f.y), seen);
+  }
+  float combed(vec2 p) { return strands(p) * 0.62 + strands(p * vec2(2.3, 1.7) + 17.0) * 0.38; }
+  float spot(vec2 q, vec2 at, float turn, vec2 size, float ruffle) {
+    vec2 d = q - at; float s = sin(turn), c = cos(turn);
+    return 1.0 - smoothstep(-0.05, 0.05, length(vec2(d.x * c + d.y * s, d.y * c - d.x * s) / size) - 1.0 + ruffle);
+  }
+  vec3 face(vec3 p, float hair) {
+    p.y -= 0.64;
+    vec2 q = vec2(abs(p.x), p.y); float ruffle = (hair - 0.5) * 0.55;
+    vec3 c = FUR * (0.80 + hair * 0.40);
+    float nose = fill((length((p - vec3(0.0, -0.1, 0.565)) / vec3(0.07, 0.05, 0.05)) - 1.1) * 0.055);
+    if (p.z > 0.02) {
+      vec3 pale = LIGHT * (0.86 + hair * 0.22), dark = MASK * (0.70 + hair * 0.65);
+      c = mix(c, pale, spot(q, vec2(0.36, -0.2), -0.5, vec2(0.2, 0.16), ruffle));
+      c = mix(c, pale, spot(q, vec2(0.235, 0.165), -0.32, vec2(0.2, 0.085), ruffle));
+      c = mix(c, dark, spot(q, vec2(0.215, 0.015), -0.42, vec2(0.215, 0.13), ruffle));
+      c = mix(c, dark, spot(q, vec2(0.36, -0.07), -0.75, vec2(0.16, 0.085), ruffle));
+      c = mix(c, dark, (1.0 - smoothstep(0.036, 0.050, q.x - max(0.0, q.y - 0.05) * 0.12 + ruffle * 0.06)) * smoothstep(-0.06, 0.0, q.y) * (1.0 - smoothstep(0.34, 0.42, q.y)));
+      float muzzle = min(length((p - vec3(0.0, -0.175, 0.38)) / vec3(0.185, 0.128, 0.19)), length((p - vec3(0.0, -0.265, 0.33)) / vec3(0.125, 0.085, 0.13)));
+      c = mix(c, LIGHT * (0.93 + hair * 0.11), 1.0 - smoothstep(1.02, 1.16, muzzle + ruffle * 0.3));
+      c = mix(c, NOSE, nose);
+    }
+    return c;
+  }
+
+  vec3 markings(vec3 c, vec3 p, float part, out float hair) {
+    hair = 0.5;
     if (part < 1.5) {
       p.y += 0.5;
-      if (p.y > 1.085) return c;
-      return mix(mix(RED, WHITE, fill(abs(abs(p.x) - 0.245) - 0.038)), INDIGO, max(fill(abs(p.y - 0.6) - 0.034), 0.0));
+      c = mix(RED, WHITE, fill(abs(abs(p.x) - 0.245) - 0.038));
+      c = mix(c, INDIGO, fill(abs(p.y - 0.6) - 0.034));
+      return mix(p.y > 1.04 ? RED : c, WHITE, fill(ringAt(p, vec3(0.0, 1.17, 0.0), 0.385, 0.082)));
     }
     if (part < 2.5) {
       vec3 q = vec3(abs(p.x), p.y - 0.64, p.z);
-      if (c.r < 0.16 && q.y < 0.5) return c;
-      float hub = length(q.yz + vec2(0.03, 0.02));
-      if (q.x > 0.7 && hub < 0.21 && length(q) > 0.735) return mix(RED, WHITE, fill(hub - 0.1));
-      if (q.y > 0.46 && q.x > 0.26) return mix(WHITE, INDIGO, fill(rodAt(q, vec3(0.445, 0.575, 0.15), vec3(0.578, 0.79, 0.07), 0.105, 0.05)));
-      return q.y > -0.1 ? mix(WHITE, RED, fill(max(q.x - 0.075, -q.y))) : c;
+      float r = length(q), hub = length(q.yz + vec2(0.03, 0.02));
+      float cap = fill(hub - 0.1), ear = fill(rodAt(q, vec3(0.445, 0.575, 0.15), vec3(0.578, 0.79, 0.07), 0.105, 0.05)), stripe = fill(max(q.x - 0.075, -q.y));
+      vec2 at = abs(vec2(atan(q.x, q.z), asin(clamp(q.y / r, -1.0, 1.0)) + 0.0197) * 0.76) - vec2(0.24, 0.09);
+      float opening = length(max(at, 0.0)) + min(max(at.x, at.y), 0.0) - 0.36, gasket = fill(length(vec2(opening, r - 0.748)) - 0.0445);
+      if (q.x > 0.7 && hub < 0.21 && r > 0.735) return mix(RED, WHITE, cap);
+      if (q.y > 0.46 && q.x > 0.26) return mix(WHITE, INDIGO, ear);
+      c = q.y > -0.1 && r > 0.735 ? mix(WHITE, RED, stripe) : WHITE;
+      return q.z < -0.08 ? c : mix(c, INDIGO, gasket);
     }
     if (part < 3.5) return mix(RED, WHITE, fill(abs(p.y + 0.12) - 0.026));
-    float tank = length(vec2(abs(p.x) - 0.225, p.z + 0.13));
-    if (tank > 0.135 || p.y < -0.27) return c;
-    return mix(mix(WHITE, INDIGO, fill(abs(abs(p.y) - 0.12) - 0.02)), RED, fill(0.235 - p.y));
+    if (part < 4.5) {
+      float tank = length(vec2(abs(p.x) - 0.225, p.z + 0.13)), panel = fill(max(abs(p.x) - 0.068, abs(p.y - 0.13) - 0.098));
+      c = mix(mix(WHITE, INDIGO, fill(abs(abs(p.y) - 0.12) - 0.02)), RED, fill(0.235 - p.y));
+      c = mix(c, INDIGO, fill(p.y + 0.272));
+      return tank > 0.14 ? mix(WHITE, INDIGO, p.z < -0.09 ? panel : 0.0) : c;
+    }
+    if (part < 5.5) {
+      p += vec3(0.205, 0.47, 0.0);
+      float cuff = fill(p.y - 0.043);
+      c = p.y > 0.225 ? RED : mix(WHITE, INDIGO, cuff);
+      return mix(c, INDIGO, fill(ringAt(p, vec3(0.216, 0.225, 0.012), 0.142, 0.048)));
+    }
+    if (part < 6.5) return mix(p.y > -0.235 ? RED : WHITE, INDIGO, fill(ringAt(p, vec3(0.0, -0.235, 0.0), 0.108, 0.05)));
+    if (part < 7.5) {
+      vec2 from = vec2(p.x, p.y - 0.54);
+      hair = combed(vec2(atan(abs(from.x), from.y) * 24.0, length(from) * 13.0));
+      return face(p, hair);
+    }
+    hair = combed(vec2(abs(atan(p.z, p.x)) * 9.0, p.y * 9.0));
+    float phase = fract((p.y + 0.06 + (hair - 0.5) * 0.10) / 0.23), dark = p.y > 1.18 ? 1.0 : smoothstep(0.48, 0.54, phase) * (1.0 - smoothstep(0.95, 1.0, phase));
+    return mix(FUR * (0.72 + hair * 0.56), MASK * (0.60 + hair * 0.9), dark);
+  }
+  // Tilts the surface along the strands, so the fur catches the light.
+  vec3 ruffled(vec3 n, vec3 at, float height) {
+    vec3 sx = dFdx(at), sy = dFdy(at), rx = cross(sy, n), ry = cross(n, sx); float det = dot(sx, rx);
+    return normalize(abs(det) * n - sign(det) * (dFdx(height) * rx + dFdy(height) * ry));
   }
 `;
 
@@ -74,7 +139,8 @@ export function vinyl(rim, { marked = false, ...options } = {}) {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFinish;\nvarying vec3 vFinish;\nvarying vec3 vPart;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = aFinish;\nvPart = position;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vFinish;\nvarying vec3 vPart;\nuniform vec3 uRim;\nuniform float uFade;\nuniform vec3 uGlow;\n${marked ? MARKINGS_GLSL : ''}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${marked ? 'diffuseColor.rgb = markings(diffuseColor.rgb, vPart, vFinish.z);' : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${marked ? 'float hair; diffuseColor.rgb = markings(diffuseColor.rgb, vPart, vFinish.z, hair);' : ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${marked ? 'if (vFinish.z > 6.5) normal = ruffled(normal, -vViewPosition, hair * 0.012);' : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.95, 0.2, vFinish.x);')
       .replace('#include <aomap_fragment>', /* glsl */`
         reflectedLight.indirectDiffuse *= vFinish.y;
@@ -91,18 +157,20 @@ export function vinyl(rim, { marked = false, ...options } = {}) {
   return material;
 }
 
-const FLAME_VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const FLAME_VERTEX = 'varying vec2 vUv; varying vec3 vNormal, vEye; void main() { vUv = uv; vNormal = normalMatrix * normal; vec4 at = modelViewMatrix * vec4(position, 1.0); vEye = -at.xyz; gl_Position = projectionMatrix * at; }';
 const FLAME_FRAGMENT = /* glsl */`
   varying vec2 vUv;
+  varying vec3 vNormal, vEye;
   uniform float uTime;
   uniform float uThrust;
   uniform vec3 uCore;
   uniform vec3 uEdge;
   void main() {
-    float along = 1.0 - vUv.y;
-    float flicker = 0.75 + 0.25 * sin(uTime * 42.0 + vUv.y * 21.0) * sin(uTime * 27.0 + vUv.x * 12.0);
-    float body = pow(1.0 - along, 1.15) * flicker;
-    gl_FragColor = vec4(mix(uEdge, uCore, pow(1.0 - along, 1.9)), min(body * 1.4, 1.0) * smoothstep(0.0, 0.35, uThrust));
+    // Hot and pale at the nozzle, thinning out along its length, and soft where the plume turns away from the eye.
+    float along = vUv.y, facing = abs(dot(normalize(vNormal), normalize(vEye)));
+    float flicker = 0.86 + 0.14 * sin(uTime * 42.0 + along * 21.0) * sin(uTime * 27.0 + along * 9.0);
+    float body = smoothstep(0.0, 0.9, facing) * pow(1.0 - along, 1.5) * flicker;
+    gl_FragColor = vec4(mix(uEdge, uCore, clamp(pow(1.0 - along, 2.2) * facing * 1.5, 0.0, 1.0)), min(body * 1.7, 1.0) * smoothstep(0.0, 0.35, uThrust));
     #include <colorspace_fragment>
   }
 `;
@@ -208,14 +276,16 @@ export function createBandit(geometries, { shadows = true } = {}) {
   const metal = plain(0x6d7192, { roughness: 0.32, metalness: 0.85 });
   const flameUniforms = { uTime: { value: 0 }, uThrust: { value: 0 }, uCore: { value: new THREE.Color(0xfff0cf) }, uEdge: { value: new THREE.Color(0xf0563a) } };
   const flameMaterial = new THREE.ShaderMaterial({ uniforms: flameUniforms, vertexShader: FLAME_VERTEX, fragmentShader: FLAME_FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  // A plume that swells just below the nozzle and closes to a soft tip. Its v runs from the nozzle down.
+  const plumeGeometry = new THREE.LatheGeometry(Array.from({ length: 17 }, (_, i) => { const t = i / 16; return new THREE.Vector2(0.088 * (1 + 1.1 * t) * Math.pow(1 - t, 0.62) + 0.0005, -1.05 * t); }), 28);
+  { const uv = plumeGeometry.attributes.uv, at = plumeGeometry.attributes.position; for (let i = 0; i < uv.count; i++) uv.setY(i, -at.getY(i) / 1.05); }
   const flames = [1, -1].map(side => {
     const nozzle = new THREE.Mesh(nozzleGeometry, metal);
     nozzle.position.set(side * 0.225, -0.33, -0.13);
     pack.add(nozzle);
     const flame = new THREE.Group();
     flame.position.set(side * 0.225, -0.44, -0.13);
-    [[0.1, 1.15], [0.055, 0.7]].forEach(([radius, length]) => flame.add(new THREE.Mesh(new THREE.ConeGeometry(radius, length, 20, 1, true).rotateX(Math.PI).translate(0, -length / 2, 0), flameMaterial)));
-    flame.children.forEach(cone => { const uv = cone.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); });
+    flame.add(new THREE.Mesh(plumeGeometry, flameMaterial));
     pack.add(flame);
     return flame;
   });

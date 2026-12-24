@@ -10,14 +10,14 @@ export const REACH = { up: 1.5, down: 1.25, side: 1.78 };
 
 // The project miniatures in orbit. They share the world's canvas but have their own camera and lights, and
 // are drawn over the Earth. One stands on stage at a time; scrolling carries it off and brings in the next.
-export function createShowcase({ shading, tones, shadows }) {
+export function createShowcase({ shading, tones, shadows, fine = true }) {
   const scene = new THREE.Scene();
   scene.environmentIntensity = 0.85;
   const camera = new THREE.PerspectiveCamera(26, 1, 0.5, 60);
   scene.add(new THREE.HemisphereLight(0xb9c7f8, 0x9484aa, 1.35));
   const key = new THREE.DirectionalLight(0xfff0e2, 2.5), back = new THREE.DirectionalLight(0x93a8ff, 2.6), warm = new THREE.DirectionalLight(0xf2a78f, 1.1);
   key.castShadow = shadows;
-  key.shadow.mapSize.setScalar(1024);
+  key.shadow.mapSize.setScalar(fine ? 2048 : 1024);
   Object.assign(key.shadow.camera, { left: -2.3, right: 2.3, top: 2.3, bottom: -2.3, near: 1, far: 16 });
   Object.assign(key.shadow, { bias: -0.0008, normalBias: 0.02, radius: 5 });
   scene.add(key, key.target, back, warm);
@@ -63,7 +63,7 @@ export function createShowcase({ shading, tones, shadows }) {
 
   // `seen` is how many units fit from top to bottom, and the middle of the stage sits at (centreX, centreY), where
   // -1 and 1 are the edges. The view is `framed` pixels tall; the canvas may run on below it (see world.js).
-  const state = { spin: 0, velocity: 0, width: 1, height: 1, framed: 1, band: undefined, seen: 4.5, centreX: 0.4, centreY: 0.02 };
+  const state = { spin: 0, velocity: 0, width: 1, height: 1, framed: 1, band: undefined, seen: 4.5, centreX: 0.4, centreY: 0.02, at: 0, last: 0, still: 1, here: 0, list: null };
   const fit = () => {
     const { width, height, framed } = state, aspect = width / framed, band = live.work.band;
     if (band) {
@@ -81,16 +81,29 @@ export function createShowcase({ shading, tones, shadows }) {
   };
   const resize = (width, height, framed) => { Object.assign(state, { width, height, framed }); fit(); };
 
-  // Eases p so every project holds the stage for a while before handing over.
-  const settle = p => { const whole = Math.floor(p), t = clamp((p - whole - 0.26) / 0.48, 0, 1); return whole + t * t * (3 - 2 * t); };
+  // While the page moves the miniatures move with it, at very nearly the same speed and a touch slower as each one
+  // passes the middle. Once the page stops, the nearest one comes to rest there.
+  const follow = (dt, ids, progress) => {
+    state.still = Math.abs(progress - state.last) > 0.0004 ? 0 : state.still + dt;
+    state.last = progress;
+    const whole = Math.floor(progress), t = progress - whole, resting = !dt || state.still > 0.14;
+    const target = resting ? Math.round(progress) : whole + lerp(t, t * t * (3 - 2 * t), 0.6);
+    if (state.list !== ids || !dt) { state.list = ids; state.at = target; }
+    state.at += (target - state.at) * (1 - Math.exp(-(resting ? 5 : 16) * dt));
+    if (resting && Math.abs(target - state.at) < 0.0004) state.at = target;
+    return state.at;
+  };
 
   const update = (dt, t, pointer) => {
     live.work.measure?.();
     const { ids, progress, top, feature } = live.work;
-    const offstage = clamp(top / state.framed, -1.2, 1.2);
-    if (!ids.length || Math.abs(offstage) >= 1.15) return false;
     if (live.work.band !== state.band) fit();
-    // The stage scrolls in and out with the page, so the camera's centre follows it.
+    // Beside the story, the miniature scrolls in and out with the page. A phone scrolls the page on a thread of its
+    // own, where anything steered to match would shiver, so there the miniature keeps its place and grows instead.
+    const planted = Boolean(state.band), away = clamp(top / state.framed, -1.2, 1.2), offstage = planted ? 0 : away;
+    const wanted = !planted || Math.abs(away) < 0.045 ? 1 : 0;
+    state.here = dt && planted ? state.here + (wanted - state.here) * (1 - Math.exp(-7 * dt)) : wanted;
+    if (!ids.length || Math.abs(away) >= 1.15 || state.here < 0.01) return false;
     camera.updateProjectionMatrix();
     camera.projectionMatrix.elements[8] = -state.centreX;
     camera.projectionMatrix.elements[9] -= (state.centreY - offstage * 2) * (state.framed / state.height);
@@ -101,20 +114,20 @@ export function createShowcase({ shading, tones, shadows }) {
     if (!live.work.drag && Math.abs(state.velocity) < 0.4) state.spin += (0 - state.spin) * (1 - Math.exp(-0.9 * dt));
     live.work.drag = 0;
 
-    const p = settle(progress), ease = dt ? 1 - Math.exp(-7 * dt) : 1;
+    const p = follow(dt, ids, progress), ease = dt ? 1 - Math.exp(-7 * dt) : 1;
     let shown = false;
     models.forEach((model, id) => { if (!ids.includes(id)) model.group.visible = false; });
     ids.forEach((id, i) => {
-      const o = i - p, near = Math.abs(o) < 1;
+      const o = i - p, near = Math.abs(o) < 0.98;     // any further and it is off the screen
       if (Math.abs(o) > 1.6 && !models.has(id)) return;
       const model = build(id);
       model.group.visible = near;
       if (!near) return;
       shown = true;
-      const away = Math.min(Math.abs(o), 1), swing = Math.sin(o * Math.PI * 0.5);
-      model.group.position.set(swing * (state.band ? 0.7 : 1.5), -0.42 - o * state.seen * 0.92 + Math.sin(t * 0.8 + i) * 0.045, -away * 1.6);
+      const gone = Math.min(Math.abs(o), 1), swing = Math.sin(o * Math.PI * 0.5);
+      model.group.position.set(swing * (state.band ? 0.7 : 1.5), -0.42 - o * state.seen * 0.92 + Math.sin(t * 0.8 + i) * 0.045, -gone * 1.6);
       model.group.rotation.set(0.3 - swing * 0.35 + pointer.y * -0.07, -0.46 + o * 1.9 + pointer.x * 0.24 + state.spin, Math.sin(t * 0.55 + i) * 0.018 + swing * 0.12);
-      model.group.scale.setScalar(1 - away * 0.22);
+      model.group.scale.setScalar((1 - gone * 0.22) * state.here);
       const active = Math.abs(o) < 0.5 ? feature : -1;
       model.focus.forEach((value, f) => {
         model.focus[f] = lerp(value, active === f ? 1 : 0, ease);
@@ -136,7 +149,7 @@ export function createShowcase({ shading, tones, shadows }) {
         warm.position.set(at.x + 2, at.y - 4, at.z + 1);
         drift.forEach((crumb, k) => {
           const a = crumb.a + t * crumb.v + state.spin * 0.4;
-          place.compose(crumbAt.set(at.x + Math.cos(a) * crumb.r, at.y + crumb.y + Math.sin(t * 0.7 + k) * 0.06, at.z + Math.sin(a) * crumb.r * 0.8), turn.setFromAxisAngle(axis, t * 0.4 + k), crumbSize.setScalar(crumb.s * (1 - away)));
+          place.compose(crumbAt.set(at.x + Math.cos(a) * crumb.r, at.y + crumb.y + Math.sin(t * 0.7 + k) * 0.06, at.z + Math.sin(a) * crumb.r * 0.8), turn.setFromAxisAngle(axis, t * 0.4 + k), crumbSize.setScalar(crumb.s * (1 - gone) * state.here));
           crumbs.setMatrixAt(k, place);
         });
         crumbs.instanceMatrix.needsUpdate = true;
