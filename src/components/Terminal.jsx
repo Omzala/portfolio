@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, RotateCcw, SendHorizontal } from 'lucide-react';
 import { Helmet } from './RaccoonArt.jsx';
 import { resume } from '../data.js';
+import { live } from '../three/world/live.js';
 
 const suggestions = ['Tell me about yourself', 'What have you built?', 'Tell me about your experience'];
 const welcome = "Hey, I'm Om's AI avatar. Ask me about my experience, skills, or projects — I'll answer using my resume and portfolio.";
@@ -17,6 +18,25 @@ export default function Terminal() {
   const [failure, setFailure] = useState(null);
 
   useEffect(() => () => activeRequest.current?.abort(), []);
+  // Bandit looks over the top of the card: the 3D world asks where that is, and what is going on in it.
+  const card = useRef(null);
+  useEffect(() => {
+    live.perch.measure = () => {
+      const { right, top, width } = card.current.getBoundingClientRect(), narrow = window.innerWidth < 900, size = narrow ? 232 : 300;
+      Object.assign(live.perch, { x: right - Math.min(width * 0.26, narrow ? 92 : 128), y: top, size });
+    };
+    return () => { Object.assign(live.perch, { measure: null, size: 0, mood: 'idle' }); };
+  }, []);
+  const [greeting, setGreeting] = useState(false);
+  const replies = messages.filter(({ role }) => role === 'model').length;
+  useEffect(() => {
+    if (!replies) return undefined;
+    setGreeting(true);
+    const timer = setTimeout(() => setGreeting(false), 2200);
+    return () => clearTimeout(timer);
+  }, [replies]);
+  const mood = pending ? 'thinking' : greeting ? 'hello' : value ? 'typing' : 'idle';
+  useEffect(() => { live.perch.mood = mood; }, [mood]);
   // Only scroll the transcript; incoming replies must never move the page.
   useEffect(() => {
     if (screen.current) screen.current.scrollTop = screen.current.scrollHeight;
@@ -72,7 +92,7 @@ export default function Terminal() {
     input.current?.focus({ preventScroll: true });
   }
 
-  return <div className="panel terminal">
+  return <div className="panel terminal" ref={card}>
     <div className="terminal-bar">
       <Helmet size={38} />
       <h3>Ask my AI avatar</h3>

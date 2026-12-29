@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { toolbelt } from '../data.js';
 import { introDone, introSkipped } from '../lib/intro.js';
 import { onScreen, onceOnScreen } from '../lib/onscreen.js';
+import { askTilt, onTilt, startTilt, tilt, tiltNeedsAsking } from '../lib/tilt.js';
 
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // The tools rest on the Kármán line, where space begins. They are solid: they drop in, you can throw them
-// about, and past this height gravity is optional.
+// about, on a phone they slide whichever way it is tipped, and past this height gravity is optional.
 export default function Toolbelt() {
   const box = useRef(null);
   const pills = useRef([]);
@@ -17,6 +18,14 @@ export default function Toolbelt() {
   const [state, setState] = useState(() => (calm() ? 'still' : 'waiting'));
   const [solid, setSolid] = useState(false);
   const live = state === 'live';
+  // Whether the phone says how it is held: 'on' once it does, 'ask' when it stays silent but could be asked.
+  const [tips, setTips] = useState('off');
+  useEffect(() => {
+    startTilt();
+    const deaf = onTilt(() => setTips('on')), timer = setTimeout(() => setTips(now => (now === 'off' && tiltNeedsAsking() ? 'ask' : now)), 1200);
+    return () => { deaf(); clearTimeout(timer); };
+  }, []);
+  const ask = () => askTilt().then(() => setTips(now => (now === 'ask' ? 'off' : now)));
 
   useEffect(() => {
     const element = box.current;
@@ -103,18 +112,21 @@ export default function Toolbelt() {
       element.addEventListener('pointercancel', up);
 
       let raf = 0;
+      let floating = false;
       let visible = true;
       let last = performance.now();
       let clock = 0;
       const tick = now => {
         const dt = Math.min(now - last, 16.667);
         last = now;
-        if (engine.gravity.y === 0) bodies.forEach(({ body }) => {
+        if (floating) bodies.forEach(({ body }) => {
           if (Math.random() < 0.02) Body.applyForce(body, body.position, { x: (Math.random() - 0.5) * 0.004 * body.mass, y: (Math.random() - 0.5) * 0.004 * body.mass });
         });
+        // Down is wherever it really is.
+        else if (tilt.live) { engine.gravity.x = tilt.down.x * 1.2; engine.gravity.y = tilt.down.y * 1.2; }
         Engine.update(engine, dt);
         clock += dt / 1000;
-        blocks?.draw(bodies.map(({ body }) => body), dt / 1000, clock, engine.gravity.y === 0);
+        blocks?.draw(bodies.map(({ body }) => body), dt / 1000, clock, floating);
         bodies.forEach(({ body, pill, w, h }) => { pill.style.transform = `translate3d(${body.position.x - w / 2}px, ${body.position.y - h / 2}px, 0) rotate(${body.angle}rad)`; });
         raf = requestAnimationFrame(tick);
       };
@@ -133,7 +145,7 @@ export default function Toolbelt() {
       });
       resize.observe(element);
       sync();
-      world.current = { setGravity: value => { engine.gravity.y = value; bodies.forEach(({ body }) => Body.setVelocity(body, { x: (Math.random() - 0.5) * 4, y: value ? 0 : -3 - Math.random() * 4 })); } };
+      world.current = { setGravity: value => { floating = !value; engine.gravity.x = 0; engine.gravity.y = value; bodies.forEach(({ body }) => Body.setVelocity(body, { x: (Math.random() - 0.5) * 4, y: value ? 0 : -3 - Math.random() * 4 })); } };
       cleanup = () => {
         cancelAnimationFrame(raf);
         unfollow();
@@ -159,8 +171,9 @@ export default function Toolbelt() {
       {toolbelt.map(({ label, tone }, i) => <span key={label} className={`pill pill-${tone}`} ref={node => { pills.current[i] = node; }}>{label}</span>)}
     </div>
     <div className="karman">
-      <p className="shell"><span>The Kármán line, 100 km up. My tools work on both sides of it.</span>
-        <button type="button" className="switch" role="switch" aria-checked={zeroG} onClick={toggle} disabled={!live}>Zero-G <i className="switch-track"><i className="switch-thumb" /></i></button></p>
+      <p className="shell"><span>The Kármán line, 100 km up. My tools work on both sides of it.{tips === 'on' && ' Tip your phone and they slide.'}</span>
+        <button type="button" className="switch" role="switch" aria-checked={zeroG} onClick={toggle} disabled={!live}>Zero-G <i className="switch-track"><i className="switch-thumb" /></i></button>
+        {tips === 'ask' && <button type="button" className="switch" role="switch" aria-checked={false} onClick={ask} disabled={!live}>Tilt <i className="switch-track"><i className="switch-thumb" /></i></button>}</p>
     </div>
   </div>;
 }

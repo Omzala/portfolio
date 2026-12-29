@@ -21,12 +21,12 @@ export function Magnetic({ children, strength = 0.25, className = '' }) {
   return <motion.span ref={ref} className={`magnetic ${className}`} style={{ x, y }} onPointerMove={move} onPointerLeave={leave}>{children}</motion.span>;
 }
 
-// Words rise from behind a mask as the heading enters the viewport.
+// Words swing up off the ground, hinged at their feet, as the heading enters the viewport.
 export function RevealText({ as = 'h2', children, className = '', delay = 0 }) {
   const Tag = motion[as];
   const words = String(children).split(/\s+/);
   return <Tag className={`reveal-text ${className}`} initial="hidden" whileInView="shown" viewport={{ once: true, margin: '0px 0px -12% 0px' }} transition={{ staggerChildren: 0.055, delayChildren: delay }}>
-    {words.map((word, i) => <React.Fragment key={i}>{i > 0 && ' '}<span className="word-mask"><motion.span className="word" variants={{ hidden: { y: '112%' }, shown: { y: '0%', transition: { duration: 1, ease } } }}>{word}</motion.span></span></React.Fragment>)}
+    {words.map((word, i) => <React.Fragment key={i}>{i > 0 && ' '}<span className="word-mask"><motion.span className="word" variants={{ hidden: { y: '46%', rotateX: -88, opacity: 0 }, shown: { y: '0%', rotateX: 0, opacity: 1, transition: { duration: 1.1, ease, opacity: { duration: 0.3 } } } }}>{word}</motion.span></span></React.Fragment>)}
   </Tag>;
 }
 

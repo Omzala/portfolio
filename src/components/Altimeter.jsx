@@ -20,9 +20,9 @@ export default function Altimeter() {
     setPlace(placeAt(chapter));
     setDawn(chapter > 4.97);
     // On a phone it reads out in the header (see styles.css). Elsewhere it sits in a corner, and steps aside for
-    // anything you use that reaches there: the arcade and the contact form.
+    // anything you use that reaches there: the chat, the arcade and the contact form.
     const { innerWidth, innerHeight } = window, inHeader = innerWidth <= 760 || (innerHeight <= 520 && innerWidth > innerHeight);
-    const busy = !inHeader && ([...document.querySelectorAll('.arcade-grid, .contact-form')].some(element => {
+    const busy = !inHeader && ([...document.querySelectorAll('.terminal, .arcade-grid, .contact-form')].some(element => {
       const rect = element.getBoundingClientRect();
       return rect.right > innerWidth - 240 && rect.top < innerHeight - 20 && rect.bottom > innerHeight - 105;
     }) || (innerWidth < 900 && chapter > 1.9 && chapter < 3.05));

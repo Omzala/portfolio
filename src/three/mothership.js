@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { compileScene, createStage, drawnInSoftware, glowTexture, prefersReducedMotion } from './stage.js';
 import { runWhileVisible } from '../lib/ticker.js';
 import { loadBuffer } from '../lib/load.js';
+import { tilt } from '../lib/tilt.js';
 import { createBandit, readBandit, vinyl } from './world/bandit.js';
 import { seeded } from './world/noise.js';
 import { BRIDGE, ENGINES, HANGAR, NAME, RING_X, TAIL, buildScrap, buildShip, buildShuttle, buildWindows } from './ship.js';
@@ -147,8 +148,9 @@ function buildTail(geometry, material) {
 const YAW = PI + 0.8;
 
 // A self-contained scene for the mothership band. It reads where its host sits on screen, so the ship
-// glides across as the page scrolls past, and writes live telemetry into the given elements.
-export async function createMothership(host, { onSpeed, onScrap } = {}) {
+// glides across as the page scrolls past, and writes live telemetry into the given elements. `helm.drag` is how far
+// the visitor has turned the ship by hand since the last frame, in radians.
+export async function createMothership(host, { onSpeed, onScrap, helm = { drag: 0 } } = {}) {
   const stage = createStage(host, { reflections: true, lights: false });
   if (!stage) return null;
   const { renderer, scene, dispose } = stage;
@@ -311,7 +313,7 @@ export async function createMothership(host, { onSpeed, onScrap } = {}) {
   window.addEventListener('pointermove', onPointer, { passive: true });
 
   const reduced = prefersReducedMotion(), ahead = new THREE.Vector3(), glance = { x: 0, y: 0 };
-  let progress = null, velocity = 0, hauled = 4212, nextReadout = 0;
+  let progress = null, velocity = 0, hauled = 4212, nextReadout = 0, turned = 0, turning = 0;
 
   const frame = (dt, t) => {
     // How far the band has travelled through the viewport sets how far along its flyby the ship is.
@@ -319,8 +321,14 @@ export async function createMothership(host, { onSpeed, onScrap } = {}) {
     const target = reduced ? 0.5 : clamp((window.innerHeight - rect.top) / (window.innerHeight + rect.height), 0, 1);
     progress = progress === null || !dt ? target : progress + (target - progress) * Math.min(1, dt * 2.5);
     const ease = 1 - Math.exp(-2.4 * dt);
-    lean.x += (pointer.x - lean.x) * ease;
-    lean.y += (pointer.y - lean.y) * ease;
+    const from = tilt.live ? { x: tilt.x * 0.5, y: -tilt.y * 0.5 } : pointer;
+    lean.x += (from.x - lean.x) * ease;
+    lean.y += (from.y - lean.y) * ease;
+    // Turned by hand it coasts on, all the way round if pushed, then settles facing the way it is going.
+    turning = helm.drag ? helm.drag / Math.max(dt, 0.008) : turning * Math.exp(-1.6 * dt);
+    turned += helm.drag || turning * dt;
+    if (!helm.drag && Math.abs(turning) < 0.5) turned += (Math.round(turned / (PI * 2)) * PI * 2 - turned) * (1 - Math.exp(-1.1 * dt));
+    helm.drag = 0;
 
     const previousX = ship.position.x;
     // In from the right and out towards the left. On wide screens it passes a little right of centre,
@@ -330,7 +338,7 @@ export async function createMothership(host, { onSpeed, onScrap } = {}) {
     ship.position.set(x, 0.1 + Math.sin(t * 0.7) * 0.14, Math.sin(t * 0.11) * 0.3);
     const vx = dt ? (x - previousX) / dt : 0;
     velocity += (Math.abs(vx) - velocity) * Math.min(1, dt * 3);
-    ship.rotation.set(lean.y * 0.07, YAW + Math.sin(t * 0.21) * 0.05 + lean.x * 0.2 + clamp(vx * 0.02, -0.12, 0.12), 0);
+    ship.rotation.set(lean.y * 0.07, YAW + Math.sin(t * 0.21) * 0.05 + lean.x * 0.3 + turned + clamp(vx * 0.02, -0.12, 0.12), 0);
     body.rotation.set(Math.sin(t * 0.5) * 0.035, 0, Math.sin(t * 0.37) * 0.02);
     key.target.position.copy(ship.position);
     key.position.set(x - 5, 8, 9);

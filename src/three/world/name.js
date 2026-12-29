@@ -84,6 +84,7 @@ export function createName(material, { cap = 3.1, depth = 1.0, space = 2.7 } = {
       extruded.scale(scale, scale, scale);
       const geometry = toCreasedNormals(extruded, 0.6);
       geometry.translate((-GLYPHS[letter][0] * scale) / 2, 0, -depth / 2);
+      geometry.computeBoundingBox();
       cache.set(letter, geometry);
     }
     return cache.get(letter);
@@ -92,8 +93,8 @@ export function createName(material, { cap = 3.1, depth = 1.0, space = 2.7 } = {
   const letters = [...'OMZALA'].map((character, i) => {
     const mesh = new THREE.Mesh(geometryFor(character), material);
     mesh.layers.enable(1);
-    mesh.userData.width = GLYPHS[character][0] * scale;
-    mesh.userData.gap = AFTER[i] * scale;
+    // `hop` runs from 0 to 1 while a letter spins, `lift` is how far it has risen to meet the pointer.
+    mesh.userData = { width: GLYPHS[character][0] * scale, gap: AFTER[i] * scale, risen: 0, hop: 1, lift: 0, down: false };
     group.add(mesh);
     return mesh;
   });
@@ -105,8 +106,8 @@ export function createName(material, { cap = 3.1, depth = 1.0, space = 2.7 } = {
       list.forEach((mesh, i) => {
         const { width, gap } = mesh.userData, centre = x + width / 2, turn = stacked ? 0 : centre / bow;
         mesh.position.set(stacked ? centre : Math.sin(turn) * bow, y, stacked ? 0 : bow - Math.cos(turn) * bow);
-        mesh.rotation.y = -turn;
-        mesh.userData.rest = y;
+        // Where it stands, for the world to move it about from. In a stack the bottom row has letters standing on it.
+        Object.assign(mesh.userData, { rest: y, z: mesh.position.z, turn: -turn, under: stacked && y === 0 });
         x += width + gap + (breakAfter === i + 1 ? space : 0);
       });
       return x - list.at(-1).userData.gap;

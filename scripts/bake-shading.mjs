@@ -1,9 +1,10 @@
 // Works out how much sky each vertex of the painted models can see, and writes src/assets/shading.bin (the
 // project miniatures) and src/assets/ship.bin (the mothership).
 //   npm i --no-save three-mesh-bvh && node scripts/bake-shading.mjs
-// Run it again after changing anything in src/three/world/miniatures or src/three/ship.js. Each file starts with
-// one vertex count per model; the site ignores shading whose count no longer matches its model.
-import { readFileSync, writeFileSync } from 'node:fs';
+// Run it again after changing anything in src/three/world/miniatures or src/three/ship.js. `miniatures` or `ship`
+// does only that file, and `miniatures <id>` only that model, keeping the rest as they are. Each file starts with one
+// vertex count per model; the site ignores shading whose count no longer matches its model.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { MINIATURES, buildMiniature } from '../src/three/world/miniatures/index.js';
@@ -48,10 +49,17 @@ function save(file, names, models, started) {
   console.log(`${file}:`, names.map((name, i) => `${name} ${counts[i]}`).join(', '), `= ${(bytes.length / 1024).toFixed(0)} KB in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 }
 
-const only = process.argv[2];
+const [, , only, wanted] = process.argv;
+if (wanted && !MINIATURES.includes(wanted)) throw new Error(`No miniature called ${wanted}. There is: ${MINIATURES.join(', ')}`);
 if (only !== 'ship') {
-  const started = Date.now();
-  save('shading.bin', MINIATURES, MINIATURES.map(id => shade(buildMiniature(id, 0xffffff), 0.75)), started);
+  const started = Date.now(), url = new URL('../src/assets/shading.bin', import.meta.url), before = wanted && existsSync(url) ? readFileSync(url) : null;
+  const counts = before ? new Uint32Array(before.buffer.slice(before.byteOffset, before.byteOffset + MINIATURES.length * 4)) : [];
+  // The shading already in the file for one model, if it is still for that model.
+  const kept = (id, parts) => {
+    const i = MINIATURES.indexOf(id), from = MINIATURES.length * 4 + counts.slice(0, i).reduce((sum, count) => sum + count, 0);
+    return id !== wanted && counts[i] === parts.reduce((sum, { geometry }) => sum + geometry.attributes.position.count, 0) ? [new Uint8Array(before.subarray(from, from + counts[i]))] : null;
+  };
+  save('shading.bin', MINIATURES, MINIATURES.map(id => { const parts = buildMiniature(id, 0xffffff); return (before && kept(id, parts)) || shade(parts, 0.75); }), started);
 }
 if (only !== 'miniatures') {
   const started = Date.now(), ship = buildShip(), at = [0, 0, 0];

@@ -207,6 +207,10 @@ export function createBandit(geometries, { shadows = true } = {}) {
     const elbow = part('foreArm', shoulder, 0, -0.31, 0, side < 0);
     return { shoulder, elbow, side };
   });
+  // The palm of the arm that goes up, for whatever Bandit is holding.
+  const hand = new THREE.Group();
+  hand.position.set(0, -0.37, 0.02);
+  arms[0].elbow.add(hand);
   const pack = part('pack', torso, 0, 0.36, -0.46);
   const neck = new THREE.Group();
   neck.position.y = 0.67;
@@ -313,14 +317,16 @@ export function createBandit(geometries, { shadows = true } = {}) {
   tail.add(tailMesh);
   torso.add(tail);
 
-  const state = { lookX: 0, lookY: 0, fly: 0, thrust: 0, wave: 0, blinkAt: 1.8, trick: 1, trickKind: 0 };
-  // `look` is where to face (-1..1), `fly` 0 standing to 1 airborne, `thrust` the jetpack, `wave` 0..1.
-  const update = (dt, t, { look, fly = 0, thrust = 0, wave = 0 }) => {
+  const state = { lookX: 0, lookY: 0, fly: 0, thrust: 0, wave: 0, hold: 0, blinkAt: 1.8, trick: 1, trickKind: 0 };
+  // `look` is where to face (-1..1), `fly` 0 standing to 1 airborne, `thrust` the jetpack, `wave` 0..1, and `hold` the
+  // same arm up but still, with a string in the hand.
+  const update = (dt, t, { look, fly = 0, thrust = 0, wave = 0, hold = 0 }) => {
     const ease = rate => 1 - Math.exp(-rate * dt);
     state.lookX += (look.x - state.lookX) * ease(5);
     state.lookY += (look.y - state.lookY) * ease(5);
     state.fly = fly; state.thrust = thrust;
     state.wave += (wave - state.wave) * (dt ? ease(7) : 1);
+    state.hold += (hold - state.hold) * (dt ? ease(5) : 1);
     if (state.trick < 1) state.trick = Math.min(1, state.trick + dt / 1.15);
     const spin = state.trick < 1 ? 1 - Math.pow(1 - state.trick, 3) : 0, hop = state.trick < 1 ? Math.sin(Math.PI * state.trick) : 0;
     const breath = Math.sin(t * 1.9);
@@ -335,10 +341,10 @@ export function createBandit(geometries, { shadows = true } = {}) {
     eyes.forEach(({ lid }) => { lid.rotation.x += (shut - lid.rotation.x) * (dt ? ease(34) : 1); });
 
     arms.forEach(({ shoulder, elbow, side }) => {
-      const raise = side > 0 ? state.wave : 0;
+      const raise = side > 0 ? Math.max(state.wave, state.hold) : 0, still = side > 0 ? state.hold : 0;
       const idle = 0.3 + breath * 0.025, drift = 0.75 + Math.sin(t * 1.3 + side) * 0.14;
       shoulder.rotation.set(lerp(0.05, 0.25 + Math.sin(t * 1.1 + side) * 0.1, fly) * (1 - raise), 0, side * lerp(lerp(idle, drift, fly) + hop * 0.9, 2.3, raise));
-      elbow.rotation.set(lerp(-0.25, -0.5, fly) * (1 - raise), 0, side * lerp(lerp(-0.12, 0.2, fly), 0.45 + Math.sin(t * 9) * 0.38, raise));
+      elbow.rotation.set(lerp(-0.25, -0.5, fly) * (1 - raise), 0, side * lerp(lerp(-0.12, 0.2, fly), lerp(0.45 + Math.sin(t * 9) * 0.38, 0.3 + Math.sin(t * 2.3) * 0.13, still), raise));
     });
     legs.forEach((leg, i) => { const side = i ? -1 : 1; leg.rotation.set(fly * (0.32 + Math.sin(t * 1.6 + i * 1.7) * 0.16) + hop * 0.3, 0, side * (0.03 + fly * 0.1)); });
     bones.forEach((bone, i) => { bone.rotation.set(lerp(0.2, 0.06, fly) + Math.sin(t * 1.7 - i * 0.6) * 0.03, 0, Math.sin(t * lerp(1.4, 2.4, fly) - i * 0.55) * 0.1 - 0.06); });
@@ -351,5 +357,5 @@ export function createBandit(geometries, { shadows = true } = {}) {
   };
   const trick = () => { if (state.trick >= 1) { state.trick = 0; state.trickKind = state.trickKind ? 0 : 1; } };
   const dispose = () => { [skin, eyeWhite, iris, pupil, spark, lidMaterial, glass, shellWhite, navy, metal, flameMaterial, shine.material, smile.material].forEach(material => material.dispose()); };
-  return { root, figure, neck, pack, rim, glass, update, trick, dispose, busy: () => state.trick < 1 };
+  return { root, figure, neck, pack, hand, rim, glass, update, trick, dispose, busy: () => state.trick < 1 };
 }

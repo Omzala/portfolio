@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Menu, X } from 'lucide-react';
+import { Menu, MessageCircle, X } from 'lucide-react';
 import { Magnetic, ease, useJourney } from './ui.jsx';
 import { Helmet } from './RaccoonArt.jsx';
-import { email, github, linkedin } from '../data.js';
+import { email, github, linkedin, whatsapp } from '../data.js';
+import { chapterAt, heightAt, placeAt, readHeight } from '../lib/journey.js';
 
 export const sections = [['Home', 'home'], ['About', 'about'], ['Work', 'work'], ['Arcade', 'arcade'], ['Contact', 'contact']];
+// Where on the trip each of them is, just as the altimeter will read on getting there.
+const stops = () => sections.map(([label, id]) => {
+  const chapter = id === 'home' ? 0 : chapterAt(document.getElementById(id).getBoundingClientRect().top + window.scrollY);
+  return { label, id, height: readHeight(heightAt(chapter)).join(' '), place: placeAt(chapter) };
+});
 
 export function useIST() {
   const [time, setTime] = useState('');
@@ -62,11 +68,14 @@ export default function Header({ ready }) {
     {createPortal(<AnimatePresence>
       {open && <motion.div id="mobile-menu" className="mobile-menu" initial={{ clipPath: 'inset(0% 0% 100% 0%)' }} animate={{ clipPath: 'inset(0% 0% 0% 0%)' }} exit={{ clipPath: 'inset(0% 0% 100% 0%)' }} transition={{ duration: 0.6, ease }}>
         <nav aria-label="Mobile navigation">
-          {sections.map(([label, id], i) => <motion.a key={id} href={`#${id}`} className={active === id ? 'active' : ''} onClick={() => setOpen(false)} initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.12 + i * 0.05, duration: 0.6, ease }}>{label}</motion.a>)}
+          {stops().map(({ label, id, height, place }, i) => <motion.a key={id} href={`#${id}`} className={active === id ? 'active' : ''} aria-current={active === id ? 'true' : undefined} onClick={() => setOpen(false)} initial={{ rotateX: -96, opacity: 0 }} animate={{ rotateX: 0, opacity: 1 }} transition={{ delay: 0.16 + i * 0.075, type: 'spring', stiffness: 190, damping: 15, mass: 0.8, opacity: { delay: 0.16 + i * 0.075, duration: 0.12 } }}>
+            <span>{active === id && <Helmet size={30} />}{label}</span>
+            <span className="stop" aria-hidden="true"><b>{height}</b>{place}</span>
+          </motion.a>)}
         </nav>
         <div className="mobile-menu-foot">
-          <a href={`mailto:${email}`}>{email}</a>
-          <span><a href={github} target="_blank" rel="noreferrer">GitHub</a><a href={linkedin} target="_blank" rel="noreferrer">LinkedIn</a></span>
+          <a className="btn btn-madder btn-wide" href={whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={19} aria-hidden="true" /> Chat on WhatsApp</a>
+          <span><a href={`mailto:${email}`}>{email}</a><a href={github} target="_blank" rel="noreferrer">GitHub</a><a href={linkedin} target="_blank" rel="noreferrer">LinkedIn</a></span>
         </div>
       </motion.div>}
     </AnimatePresence>, document.body)}

@@ -14,6 +14,34 @@ const toZoom = (page, share) => page.evaluate(share => {
   const origin = document.getElementById('origin'), { top, height } = origin.getBoundingClientRect();
   window.scrollTo({ top: top + scrollY + share * (height - origin.firstElementChild.offsetHeight), behavior: 'instant' });
 }, share);
+// Parks the About stage where the layers of the stack have come together this far: 0 is none of them, 4 is all.
+const toLayer = (page, progress) => page.evaluate(progress => {
+  const stage = document.getElementById('about-stage').getBoundingClientRect(), pinned = document.querySelector('.about-pin').offsetHeight;
+  window.scrollTo({ top: stage.top + scrollY + ((progress + 0.35) / 4.9) * (stage.height - pinned), behavior: 'instant' });
+}, progress);
+// Scrolls to where the altimeter reads a height on the way up.
+const toHeight = (page, metres) => page.evaluate(async metres => {
+  const { chapterAt, chapterOf } = await import('/src/lib/journey.js'), wanted = chapterOf(metres);
+  let low = 0, high = document.getElementById('work-stage').getBoundingClientRect().top + scrollY;
+  for (let i = 0; i < 30; i++) { const middle = (low + high) / 2; if (chapterAt(middle) < wanted) low = middle; else high = middle; }
+  window.scrollTo({ top: high, behavior: 'instant' });
+}, metres);
+// The box a 3D model takes up on screen, in px, measured from its own vertices.
+const outline = (page, which) => page.evaluate(which => {
+  const { showcase, homecoming, camera } = window.__world, [group, eye] = which === 'stack' ? [showcase.build('stack').group, showcase.camera] : [homecoming.island, camera];
+  const { clientWidth, clientHeight } = document.querySelector('.world'), spot = eye.position.clone(), box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity, shown: group.visible };
+  group.updateMatrixWorld(true);
+  group.traverse(({ isMesh, geometry, matrixWorld }) => {
+    if (!isMesh) return;
+    for (let i = 0; i < geometry.attributes.position.count; i += 3) {
+      spot.fromBufferAttribute(geometry.attributes.position, i).applyMatrix4(matrixWorld).project(eye);
+      const x = (spot.x / 2 + 0.5) * clientWidth, y = (0.5 - spot.y / 2) * clientHeight;
+      box.left = Math.min(box.left, x); box.right = Math.max(box.right, x); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y);
+    }
+  });
+  return box;
+}, which);
+const phone = { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true };
 // Waits until the page has stopped moving and says where that is.
 const settled = async page => {
   for (let before = -1; ;) {
@@ -72,6 +100,105 @@ test('the altimeter climbs with the page, names where you are and brings you bac
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Contact' })).toHaveAttribute('aria-current', 'true');
 });
 
+test('the name turns when dragged and swings back, and a letter spins when clicked', async ({ page }) => {
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  const turned = () => page.evaluate(() => window.__world.name.group.rotation.y);
+  expect(Math.abs(await turned())).toBeLessThan(0.02);
+  await page.mouse.move(700, 180);
+  await page.mouse.down();
+  await page.mouse.move(1100, 180, { steps: 6 });
+  await expect.poll(turned).toBeGreaterThan(0.2);
+  await page.mouse.up();
+  await expect.poll(async () => Math.abs(await turned()), { timeout: 20000 }).toBeLessThan(0.03);
+
+  const letter = 2;
+  const at = await page.evaluate(letter => {
+    const { name, camera } = window.__world, spot = camera.position.clone();
+    name.letters[letter].getWorldPosition(spot);
+    spot.y += 2.6;
+    spot.project(camera);
+    return [(spot.x / 2 + 0.5) * innerWidth, (0.5 - spot.y / 2) * innerHeight];
+  }, letter);
+  const spinning = () => page.evaluate(() => window.__world.name.letters.findIndex(({ userData }) => userData.hop < 1));
+  expect(await spinning()).toBe(-1);
+  await page.mouse.click(...at);
+  await expect.poll(spinning).toBe(letter);
+  await expect.poll(spinning, { timeout: 20000 }).toBe(-1);
+  // Dragging sideways is for the name, so a finger can still scroll the page up and down from here.
+  await expect(page.locator('#home')).toHaveCSS('touch-action', 'pan-y');
+});
+
+test('the climb passes each landmark just as the altimeter reads its height', async ({ page }) => {
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  for (const [metres, reading, name] of [[828, /^82\d m$/, 'Burj Khalifa'], [8849, /^8\.8 km$/, 'Mount Everest']]) {
+    await toHeight(page, metres);
+    await expect(page.locator('.altimeter-read')).toHaveText(reading);
+    const level = page.locator('.level', { hasText: name });
+    await expect(level).toHaveCSS('visibility', 'visible');
+    // It is at eye level: near the middle of the screen, facing the visitor.
+    await expect.poll(() => level.evaluate(node => { const { top, bottom } = node.getBoundingClientRect(); return Math.abs((top + bottom) / 2 / innerHeight - 0.6); })).toBeLessThan(0.1);
+  }
+  // Nothing of it stays behind when the page jumps ahead.
+  await toSection(page, 'work');
+  for (const level of await page.locator('.level').all()) await expect(level).toHaveCSS('visibility', 'hidden');
+});
+
+test('the stack in About comes together layer by layer and never covers its words', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  // Whether each layer has met the one below. The ones that have not float a little, about 0.9 above where they belong.
+  const gaps = () => page.evaluate(() => { const heights = window.__world.showcase.build('stack').layers.map(({ position }) => position.y); return heights.slice(1).map((y, i) => (y - heights[i] > 0.7 ? 'apart' : y - heights[i] < 0.02 ? 'met' : 'between')); });
+  const open = page.locator('.layer.on');
+  await toLayer(page, 0);
+  await expect(open).toHaveCount(0);
+  await expect.poll(gaps).toEqual(['apart', 'apart', 'apart']);
+  for (const [progress, name, apart] of [[2, 'The APIs', ['met', 'apart', 'apart']], [3, 'The interface', ['met', 'met', 'apart']], [4, 'The AI', ['met', 'met', 'met']]]) {
+    await toLayer(page, progress);
+    await expect(open.getByRole('button')).toHaveText(name);
+    await expect.poll(gaps, { message: name }).toEqual(apart);
+  }
+  // A layer can be picked by name too.
+  await page.locator('.layers').getByRole('button', { name: 'The schema' }).click();
+  await expect(open.getByRole('button')).toHaveText('The schema');
+
+  for (const [width, height] of [[1440, 900], [1024, 768], [820, 1180], [390, 664], [360, 560], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    for (const progress of [0, 4]) {
+      await toLayer(page, progress);
+      const clear = async () => {
+        const [model, words] = [await outline(page, 'stack'), await page.locator(progress ? '.layer.on' : '.about-intro .reveal-text').boundingBox()];
+        return { shown: model.shown, inside: model.top > 20 && model.right < width + 4 && model.left > -4, clear: model.bottom <= words.y + 6 || model.left >= words.x + words.width - 6, fits: words.y + words.height <= height };
+      };
+      await expect.poll(clear, { message: `${width}×${height}, ${progress} layers` }).toEqual({ shown: true, inside: true, clear: true, fits: true });
+    }
+  }
+});
+
+test('Bandit looks over the top of the chat, and thinks when it does', async ({ page }) => {
+  await page.route('**/api/chat', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.fulfill({ json: { reply: 'I build full-stack apps.' } }); });
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  for (const [width, height] of [[1440, 900], [390, 664]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => { const { top } = document.querySelector('.terminal').getBoundingClientRect(); window.scrollTo({ top: scrollY + top - innerHeight * 0.45, behavior: 'instant' }); });
+    const read = () => page.evaluate(() => {
+      const { bandit, camera } = window.__world, card = document.querySelector('.terminal').getBoundingClientRect(), spot = camera.position.clone(), world = document.querySelector('.world');
+      const place = (group, up) => { group.getWorldPosition(spot); spot.y += up * bandit.root.scale.y; spot.project(camera); return { x: (spot.x / 2 + 0.5) * world.clientWidth, y: (0.5 - spot.y / 2) * world.clientHeight }; };
+      const face = place(bandit.neck, 0.64), feet = place(bandit.root, 0);
+      return { shown: bandit.root.visible, face: face.y < card.top && face.y > 0, feet: feet.y > card.top + 20, beside: face.x > card.left && face.x < card.right };
+    });
+    await expect.poll(read, { message: `${width}×${height}` }).toEqual({ shown: true, face: true, feet: true, beside: true });
+  }
+  const mood = () => page.evaluate(() => window.__world.live.perch.mood);
+  expect(await mood()).toBe('idle');
+  await page.getByRole('button', { name: 'What have you built?' }).click();
+  await expect.poll(mood).toBe('thinking');
+  await expect.poll(mood).toBe('hello');
+});
+
 test('the experience section matches the resume', async ({ page }) => {
   await page.goto(HOME);
   const log = page.locator('.log');
@@ -93,6 +220,57 @@ test('the toolbelt switches to zero gravity', async ({ page }) => {
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   // The flat tiles hand over to solid blocks when their scene is ready.
   await expect(page.locator('.toolbelt.solid canvas')).toHaveCount(1, { timeout: 30000 });
+});
+
+test('on a phone the tools slide whichever way it is tipped, and an iPhone asks first', async ({ browser }) => {
+  // Most phones simply say how they are held. An iPhone says nothing until its owner has agreed, from a tap.
+  for (const asks of [false, true]) {
+    const context = await browser.newContext(phone), page = await context.newPage();
+    await page.addInitScript(asks => { window.__asked = !asks; window.DeviceOrientationEvent.requestPermission = async () => { window.__asked = true; return 'granted'; }; }, asks);
+    await page.goto(HOME);
+    await page.locator('.toolbelt').scrollIntoViewIfNeeded();
+    await page.locator('.karman').scrollIntoViewIfNeeded();
+    await expect(page.locator('.pill-box.live .pill')).toHaveCount(11);
+    await expect(page.locator('.karman')).not.toContainText('Tip your phone');
+    const tip = (beta, gamma) => page.evaluate(([beta, gamma]) => { if (window.__asked) window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta, gamma })); }, [beta, gamma]);
+    const button = page.getByRole('switch', { name: 'Tilt' });
+    if (asks) {
+      await button.click();
+      expect(await page.evaluate(() => window.__asked)).toBe(true);
+    }
+    const middle = () => page.evaluate(() => { const tiles = [...document.querySelectorAll('.pill-box .pill')].map(pill => pill.getBoundingClientRect()); return tiles.reduce((sum, { left, width }) => sum + left + width / 2, 0) / tiles.length; });
+    // Right edge down, then left.
+    await expect.poll(async () => { await tip(10, 70); return middle(); }, { timeout: 20000 }).toBeGreaterThan(230);
+    await expect(page.locator('.karman')).toContainText('Tip your phone and they slide.');
+    await expect(button).toHaveCount(0);
+    await expect.poll(async () => { await tip(10, -70); return middle(); }, { timeout: 20000 }).toBeLessThan(160);
+    await context.close();
+  }
+});
+
+test('all nine projects circle under the heading, and tapping one goes to it', async ({ page }) => {
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  for (const [width, height] of [[1440, 900], [390, 664]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => { const { top } = document.querySelector('.work-head').getBoundingClientRect(); window.scrollTo({ top: scrollY + top, behavior: 'instant' }); });
+    // The middle of the part of a project that can be tapped, or null when none of it is in reach.
+    const find = index => page.evaluate(index => {
+      const { left, right, top, bottom } = document.querySelector('.work-ring').getBoundingClientRect(), hits = [];
+      for (let y = top + 10; y < Math.min(bottom, innerHeight) - 10; y += 8) for (let x = left + 10; x < right - 10; x += 8) if (window.__world.live.work.pick(x, y) === index) hits.push([x, y]);
+      return hits.length ? [0, 1].map(axis => hits.reduce((sum, hit) => sum + hit[axis], 0) / hits.length) : null;
+    }, index);
+    for (let index = 0; index < 9; index++) await expect.poll(() => find(index), { message: `${width}×${height}, project ${index}` }).not.toBeNull();
+    expect(await page.evaluate(() => window.__world.showcase.scene.children.filter(({ isGroup, visible }) => isGroup && visible).length)).toBe(9);
+    // The ring turns by itself until the pointer comes over it, and then waits to be picked from.
+    const spin = () => page.evaluate(() => window.__world.showcase.scene.children.filter(({ isGroup, visible }) => isGroup && visible)[1].position.x);
+    await page.mouse.move(width / 2, height * 0.7);
+    await expect.poll(async () => { const before = await spin(); await page.waitForTimeout(300); return Math.abs(await spin() - before); }).toBeLessThan(0.004);
+    await page.mouse.click(...await find(1));
+    await expect(page.locator('.project.on').getByRole('heading', { level: 3 })).toHaveText('AgentVisit', { timeout: 15000 });
+    await settled(page);
+    await expect(page.locator('.project.on')).toBeInViewport();
+  }
 });
 
 test('scrolling the stage walks through every project, with its details beside its miniature', async ({ page }) => {
@@ -237,6 +415,48 @@ test('the way home is one even zoom, from the whole Earth down to Vadodara', asy
   await page.screenshot({ path: 'test-results/vadodara.png' });
   await toSection(page, 'contact');
   await expect(page.getByRole('heading', { level: 2, name: /Let’s build/ })).toBeInViewport();
+});
+
+test('Vadodara floats clear of its caption at sunrise, and a sent message goes up as a kite', async ({ page }) => {
+  await page.route('**/api/contact', route => route.fulfill({ json: { ok: true } }));
+  await page.goto(HOME);
+  await page.waitForFunction(() => window.__world);
+  for (const [width, height] of [[1440, 900], [1280, 640], [820, 1180], [390, 664], [360, 560], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await toSection(page, 'arrival');
+    const read = async () => {
+      const island = await outline(page, 'island'), line = await page.locator('.arrival-line').boundingBox();
+      return { shown: island.shown, inside: island.left > -4 && island.right < width + 4 && island.top > 0, clear: island.bottom <= line.y + 4, reads: line.y + line.height <= height };
+    };
+    await expect.poll(read, { message: `${width}×${height}` }).toEqual({ shown: true, inside: true, clear: true, reads: true });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await toSection(page, 'contact');
+  const launched = () => page.evaluate(() => window.__world.homecoming.uniforms.uLaunch.value);
+  expect(await launched()).toBe(0);
+  const form = page.locator('.contact-form');
+  await form.getByLabel('Your name').fill('Ada');
+  await form.getByLabel('Your email').fill('ada@example.com');
+  await form.getByLabel('Message', { exact: true }).fill('Hello');
+  await form.getByRole('button', { name: 'Send transmission' }).click();
+  await expect(form.getByRole('status')).toContainText('Your kite is up');
+  await expect.poll(launched, { timeout: 30000 }).toBe(1);
+  // By then the island has gone by, and Bandit is on the way to the landing.
+  expect((await outline(page, 'island')).shown).toBe(false);
+});
+
+test('the mothership can be turned by hand', async ({ page }) => {
+  await page.goto(HOME);
+  await toSection(page, 'mothership');
+  await page.waitForFunction(() => window.__ship, null, { timeout: 40000 });
+  const heading = () => page.evaluate(() => window.__ship.ship.rotation.y);
+  await page.waitForTimeout(600);
+  const before = await heading();
+  await page.mouse.move(700, 420);
+  await page.mouse.down();
+  await page.mouse.move(1000, 420, { steps: 5 });
+  await expect.poll(heading).toBeGreaterThan(before + 1);
+  await page.mouse.up();
 });
 
 test('one 3D scene gives way to the next without the picture jumping', async ({ page }) => {
@@ -452,9 +672,14 @@ test('mobile navigation works and nothing overflows sideways', async ({ page }) 
   await page.getByRole('button', { name: 'Open navigation' }).click();
   const menu = page.getByRole('navigation', { name: 'Mobile navigation' });
   await expect(menu).toBeVisible();
+  // The board says how high up each stop is, and that is what the altimeter reads on getting there.
+  const promised = parseInt(await menu.getByRole('link', { name: 'Work' }).locator('b').textContent(), 10);
+  expect(promised).toBeGreaterThan(100);
   await menu.getByRole('link', { name: 'Work' }).click();
   await expect(menu).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Things I’ve launched' })).toBeInViewport({ timeout: 10000 });
+  await settled(page);
+  expect(Math.abs(parseInt(await page.locator('.altimeter-read').textContent(), 10) - promised)).toBeLessThanOrEqual(3);
   for (const width of [320, 375, 414, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await page.waitForTimeout(150);
@@ -566,6 +791,10 @@ test('reduced motion skips the opening and smooth scrolling and keeps content vi
   await expect(page.locator('.pill-box')).not.toHaveClass(/live/);
   await toProject(page, 3);
   await expect(page.locator('.project.on').getByRole('heading', { level: 3 })).toHaveText('AI Skill Events');
+  // The stack goes from one whole step to the next, with nothing in between.
+  await toLayer(page, 2.3);
+  await expect.poll(() => page.evaluate(() => window.__world.live.about.progress)).toBe(2);
+  await expect(page.locator('.level').first()).toHaveCSS('visibility', 'hidden');
   // The way home is two still pictures: the whole Earth, then the city.
   const height = async share => { await toZoom(page, share); await page.waitForTimeout(200); return page.evaluate(() => Math.round(window.__world.orbit.uniforms.uEye.value.length())); };
   const heights = [await height(0.1), await height(0.35), await height(0.6), await height(0.84)];
@@ -638,6 +867,10 @@ test('the page stays usable if WebGL is unavailable', async ({ page }) => {
   await expect(page.locator('.hero-raccoon')).toBeVisible();
   await page.getByRole('button', { name: /Poke Bandit/ }).click();
   await expect(page.locator('.bubble')).toHaveText('Wheee! Barrel roll!');
+  // The stack is drawn in CSS, and what only the 3D world could fill is left out.
+  await toLayer(page, 3);
+  await expect(page.locator('.flat-stack i.in')).toHaveCount(3);
+  await expect(page.locator('.work-ring, #arrival, .level')).toHaveCount(0);
   await toSection(page, 'arcade');
   await expect(page.locator('.game-stage')).toHaveAttribute('data-status', 'unsupported');
   await expect(page.locator('.game-fallback')).toContainText('grounded');

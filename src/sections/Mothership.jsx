@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FadeUp, RevealText, writeDigits } from '../components/ui.jsx';
 import { introDone, introSkipped } from '../lib/intro.js';
 import { onceOnScreen } from '../lib/onscreen.js';
+import { useTurn } from '../lib/turn.js';
 
 // Bandit's mothership cruises through a wide band below the arcade, with Bandit at the controls: it glides
 // across as the page scrolls past, escorted by two shuttles, beaming scrap up into its hangar.
@@ -10,6 +11,8 @@ export default function Mothership() {
   const speed = useRef(null);
   const scrap = useRef(null);
   const [failed, setFailed] = useState(false);
+  const helm = useRef({ drag: 0 }).current;
+  const turn = useTurn(helm, 'drag', 0.008);
 
   // Like the arcade, the scene boots behind the intro curtain, or near the viewport without it.
   useEffect(() => {
@@ -20,9 +23,10 @@ export default function Mothership() {
       try {
         const { createMothership } = await import('../three/mothership.js');
         if (cancelled) return;
-        ship = await createMothership(element, { onSpeed: text => writeDigits(speed.current, text), onScrap: text => writeDigits(scrap.current, text) });
+        ship = await createMothership(element, { helm, onSpeed: text => writeDigits(speed.current, text), onScrap: text => writeDigits(scrap.current, text) });
         if (!ship) { setFailed(true); return; }
         if (cancelled) { ship.dispose(); return; }
+        if (import.meta.env.DEV) window.__ship = ship;
         await ship.ready;
       } catch { setFailed(true); }
       finally { introDone('mothership'); }
@@ -31,10 +35,11 @@ export default function Mothership() {
     if (introSkipped()) unwatch = onceOnScreen(element, boot, '600px');
     else boot();
     return () => { cancelled = true; unwatch(); ship?.dispose(); };
-  }, []);
+  }, [helm]);
 
   return <section id="mothership" className="bay" aria-label="Bandit's mothership, the Trash Panda">
     <div className="bay-stage" ref={stage} aria-hidden="true" />
+    {!failed && <div className="bay-grab" data-cursor="Turn" aria-hidden="true" {...turn} />}
     <div className="bay-inner shell">
       <div className="bay-copy">
         <RevealText>Home base, the Trash Panda</RevealText>
