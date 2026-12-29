@@ -21,11 +21,20 @@ export const projects = [
   { id: 'wealth', name: 'WealthWise', filter: 'Full stack', type: 'Make sense of your money', icon: 'wallet', color: '#6BBF99', role: 'Primary developer', url: 'https://github.com/Omzala/Wealthwise', description: 'A personal finance tracker that brings income, expenses and spending patterns into focus.', tags: ['Python', 'JavaScript', 'MongoDB'], features: ['Income and expense tracking', 'Interactive charts for spending patterns', 'MongoDB-backed financial records'] },
 ];
 
-// From the resume (OM_ZALA_.pdf). Keep the two in step.
+// What gets built, from the bottom up. The 3D stack beside these words has the same four layers in the same order
+// (see three/world/miniatures/sets.js), and `color` matches each one.
+export const layers = [
+  { name: 'The schema', color: '#dd5a4e', text: 'It starts with the data: a MongoDB schema that fits the way the product really works.', tools: ['MongoDB', 'MySQL'] },
+  { name: 'The APIs', color: '#efb9aa', text: 'REST APIs on top, with roles that settle who can see and do what.', tools: ['Node.js', 'Express', 'REST'] },
+  { name: 'The interface', color: '#f4f2f6', text: 'Then the polished, animated React interface, down to the last pixel.', tools: ['React', 'Next.js', 'Tailwind'] },
+  { name: 'The AI', color: '#f0b768', text: 'And where a model can save someone an afternoon, I wire one in.', tools: ['Gemini', 'OpenAI', 'Claude'] },
+];
+
+// From the resume (OM_ZALA_.pdf). Keep the two in step. `patch` is the badge drawn beside each (components/Patch.jsx).
 export const experience = [
-  { role: 'Junior Full Stack Developer', place: 'Kanan.co, Vadodara', from: 'Aug 2025', to: 'Jul 2026', note: 'Built and maintained MERN apps for internal teams, owning features from MongoDB schema to React UI, and developed agentic tools with the Gemini API for repetitive HR and operations work.' },
-  { role: 'Junior Developer Intern', place: 'Kanan.co, Vadodara', from: 'May 2025', to: 'Aug 2025', note: 'Built AI-assisted video and audio modules for an English-learning platform, and used AI tooling to curate a bank of 20,000+ practice questions.' },
-  { role: 'Diploma in Computer Engineering', place: 'MSU Polytechnic, Vadodara', to: 'Jan 2025' },
+  { patch: 'launch', motto: 'KANAN.CO ✦ FULL STACK ✦', role: 'Junior Full Stack Developer', place: 'Kanan.co, Vadodara', from: 'Aug 2025', to: 'Jul 2026', note: 'Built and maintained MERN apps for internal teams, owning features from MongoDB schema to React UI, and developed agentic tools with the Gemini API for repetitive HR and operations work.' },
+  { patch: 'studio', motto: 'KANAN.CO ✦ INTERN 2025 ✦', role: 'Junior Developer Intern', place: 'Kanan.co, Vadodara', from: 'May 2025', to: 'Aug 2025', note: 'Built AI-assisted video and audio modules for an English-learning platform, and used AI tooling to curate a bank of 20,000+ practice questions.' },
+  { patch: 'cap', motto: 'MSU POLYTECHNIC ✦ 2025 ✦', role: 'Diploma in Computer Engineering', place: 'MSU Polytechnic, Vadodara', to: 'Jan 2025' },
 ];
 
 export const toolbelt = [
@@ -38,6 +47,7 @@ export const toolbelt = [
 export const banditLines = [
   "Hey! I'm Bandit, Om's co-pilot.",
   'Wheee! Barrel roll!',
+  'Go on, spin a letter. Or drag the whole name round.',
   'Om builds MERN apps with a sprinkle of AI.',
   "Psst… there's an arcade out past the Moon.",
   '10+ projects shipped and counting.',

@@ -5,7 +5,7 @@ import RaccoonArt from '../components/RaccoonArt.jsx';
 import { useIST } from '../components/Header.jsx';
 import { email, github, linkedin, phone, resume, whatsapp } from '../data.js';
 
-export function Contact({ onSent }) {
+export function Contact({ flat, onSent }) {
   const [copied, setCopied] = useState('');
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
@@ -76,7 +76,7 @@ export function Contact({ onSent }) {
       <label className="contact-honeypot" aria-hidden="true">Leave this empty<input name="website" tabIndex={-1} autoComplete="off" /></label>
       <button type="submit" className="btn btn-madder" disabled={sending}>{sending ? 'Sending…' : 'Send transmission'} <SendHorizontal size={18} aria-hidden="true" /></button>
       <small id="contact-status" className={`form-note${status === 'error' ? ' form-error' : status === 'sent' ? ' form-success' : ''}`} role={status === 'error' ? 'alert' : 'status'}>
-        {status === 'error' ? error : status === 'sent' ? 'Message sent! Thanks for reaching out. I’ll get back to you soon.' : sending ? 'Sending your message…' : 'Goes straight to my inbox. I’ll reply to your email.'}
+        {status === 'error' ? error : status === 'sent' ? `Message sent! ${flat ? 'Thanks for reaching out.' : 'Your kite is up: look for it at the end of the page.'} I’ll get back to you soon.` : sending ? 'Sending your message…' : 'Goes straight to my inbox. I’ll reply to your email.'}
       </small>
     </FadeUp>
   </section>;

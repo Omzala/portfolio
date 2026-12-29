@@ -47,6 +47,7 @@ export default function Hero({ ready, world, flat, follow }) {
     <div key={`bubble-${flat}`} className="bubble-spot" ref={bubble} data-show={flat ? 'flat' : 'off'}><p className="bubble" aria-live="polite" key={pokes}>{banditLines[pokes % banditLines.length]}</p></div>
     <motion.div className="hero-foot shell" style={{ opacity: fade }}>
       <motion.div className="hero-copy" {...rise(1.5)}>
+        <p className="hero-status"><i className="live-dot" aria-hidden="true" /> Open to full stack and MERN roles</p>
         <p>Full stack developer from Vadodara, India. I build delightful MERN apps with a sprinkle of AI, and sweat the tiny details.</p>
         <div className="actions">
           <Magnetic><a className="btn btn-ink" href="#work">See the work <ArrowUpRight size={18} aria-hidden="true" /></a></Magnetic>

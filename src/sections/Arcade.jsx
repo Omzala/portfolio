@@ -154,7 +154,7 @@ function Seat({ row, place }) {
 function OpenSeat({ place }) {
   return <li className={`seat p${place} open`}>
     <span className="seat-avatar-wrap"><span className="seat-avatar">?</span></span>
-    <span className="who">{place === 1 ? 'Your name here' : 'Open seat'}</span>
+    <span className="who">{place === 1 ? 'Your name' : 'Open seat'}</span>
     <span className="pts">{place === 1 ? 'Claim it' : <Digits>000000</Digits>}</span>
     <span className="seat-base"><span className="sr-only">Rank </span>{place}</span>
   </li>;
@@ -194,7 +194,7 @@ const Leaderboard = memo(function Leaderboard({ board, period, onPeriod }) {
       {[0, 1, 2].map(i => scores[i] ? <Seat key={scores[i].key} row={scores[i]} place={i + 1} /> : <OpenSeat key={`open-${i}`} place={i + 1} />)}
       {scores.slice(3).map((row, i) => <BoardRow key={row.key} row={row} top={top} delay={i * 0.03} />)}
       {meOutside && <><li className="gap" aria-hidden="true">⋯</li><BoardRow key="me" row={{ ...board.me, me: true }} top={top} delay={0.2} /></>}
-      {Array.from({ length: blanks }, (_, i) => <li key={`empty-${i}`} className="row empty"><span className="rank">{filled + i + 1}</span><span className="avatar" aria-hidden="true" /><span className="who">Open</span><span className="pts"><Digits>000000</Digits></span></li>)}
+      {Array.from({ length: blanks }, (_, i) => <li key={`empty-${i}`} className={i > 1 ? 'row empty spare' : 'row empty'}><span className="rank">{filled + i + 1}</span><span className="avatar" aria-hidden="true" /><span className="who">Open</span><span className="pts"><Digits>000000</Digits></span></li>)}
     </ol>
     {board.me && <div className="board-me">
       <Avatar name={board.me.name} />
@@ -414,7 +414,7 @@ export default function Arcade() {
                 {SECTORS.map(sector => <li key={sector.id} style={{ '--tone': sector.color }}><i /><span>{sector.name}</span></li>)}
               </ol>
               <button type="button" className="btn btn-madder btn-wide" onClick={launch} disabled={!loaded}>{failed ? '3D not available here' : loaded ? <>Launch <Rocket size={18} /></> : 'Warming up engines…'}</button>
-              <span className="panel-hint"><span className="keys" aria-hidden="true"><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd></span> The ship flies to your pointer, finger or arrow keys</span>
+              <span className="panel-hint"><span className="keys for-mouse" aria-hidden="true"><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd></span> <span className="for-mouse">The ship flies to your pointer, or steer with the arrow keys</span><span className="for-touch">The ship flies to your finger</span></span>
               <span className="panel-hint rings"><span><i aria-hidden="true" />Red rings mark where a hazard will cross your path</span></span>
             </motion.div>}
             {phase === 'countdown' && <motion.span key={`c${count}`} className="countdown" initial={{ opacity: 0, scale: 2.2 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ duration: 0.4, ease }}>{count || 'GO'}</motion.span>}

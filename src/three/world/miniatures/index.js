@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BRASS, INK, LEAF, MADDER, MIST, NIGHT, PERI, Part, ROSE, SALT, outline, plinth } from './kit.js';
+import { BARE, SETS } from './sets.js';
 
 // Nine small worlds, one per project (ids match src/data.js). Each is built from three props, and each prop
 // stands for one line of that project's feature list, in the same order.
@@ -232,12 +233,23 @@ const MODELS = {
   },
 };
 
-export const MINIATURES = Object.keys(MODELS);
+const ALL = { ...MODELS, ...SETS };
+export const MINIATURES = Object.keys(ALL);
 
 // Builds one miniature as a list of parts, each with its merged geometry. The chunk of ground comes first.
 export function buildMiniature(id, tone) {
   const parts = [], part = (feature, pivot, move) => { const next = new Part(feature, pivot, move); parts.push(next); return next; };
-  part(-1).raw(plinth(MINIATURES.indexOf(id) * 13 + 5), SALT, 0.12);
-  MODELS[id](part, tone);
+  if (!BARE.has(id)) part(-1).raw(plinth(MINIATURES.indexOf(id) * 13 + 5), SALT, 0.12);
+  ALL[id](part, tone);
   return parts.map(built => ({ feature: built.feature, pivot: built.pivot, move: built.move, geometry: built.geometry() }));
+}
+
+// Puts the baked shading on a model's parts. The file starts with a vertex count per miniature and goes on with one
+// byte per vertex; shading whose count no longer matches its model is left off.
+export function applyShading(id, parts, file) {
+  if (!file) return;
+  const counts = new Uint32Array(file.slice(0, MINIATURES.length * 4)), shades = new Uint8Array(file, MINIATURES.length * 4), index = MINIATURES.indexOf(id);
+  if (counts[index] !== parts.reduce((sum, part) => sum + part.geometry.attributes.position.count, 0)) return;
+  let offset = counts.slice(0, index).reduce((sum, count) => sum + count, 0);
+  for (const { geometry: { attributes: { aFinish } } } of parts) { for (let i = 0; i < aFinish.count; i++) aFinish.setY(i, shades[offset + i] / 255); offset += aFinish.count; }
 }

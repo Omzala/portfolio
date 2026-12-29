@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, GraduationCap, ListChec
 import { FadeUp, Github, Magnetic, RevealText } from '../components/ui.jsx';
 import { filters, github, projects } from '../data.js';
 import { glideToY, scrollToY } from '../lib/scroll.js';
+import { useTurn } from '../lib/turn.js';
 import { live } from '../three/world/live.js';
 
 const icons = { sofa: Sofa, map: MapPin, plane: Plane, rocket: Rocket, tasks: ListChecks, trend: TrendingUp, cap: GraduationCap, wallet: Wallet, calendar: CalendarDays };
@@ -33,13 +34,15 @@ const Project = memo(function Project({ item, i, on, feature, go, point, hover }
   </li>;
 });
 
-// Nine projects in orbit. The stage pins to the screen while scrolling moves through the list: the 3D world
-// brings each project's miniature round, and its story opens in the index beside it.
+// Nine projects in orbit. First they all circle under the heading, to spin or to pick from. Then the stage pins to the
+// screen while scrolling moves through the list: the 3D world brings each project's miniature round, and its story
+// opens in the index beside it.
 export default function Work({ flat }) {
   const [filter, setFilter] = useState('All');
   const [index, setIndex] = useState(0);
   const [feature, setFeature] = useState(-1);
   const wrap = useRef(null);
+  const circle = useRef(null);
   const hovering = useRef(false);
   const reduce = useReducedMotion();
   const list = useMemo(() => projects.filter(project => filter === 'All' || project.filter === filter), [filter]);
@@ -54,6 +57,8 @@ export default function Work({ flat }) {
       const share = clamp(-rect.top / Math.max(1, rect.height - pinned), 0, 1);
       const progress = clamp(share * (last + REST * 2) - REST, 0, last);
       Object.assign(live.work, { top: rect.top > 0 ? rect.top : Math.min(0, rect.bottom - pinned), progress: reduce ? Math.round(progress) : progress });
+      const spot = circle.current?.getBoundingClientRect(), upright = window.innerWidth < window.innerHeight;
+      live.work.ring = spot ? { x: spot.left + spot.width / 2, y: spot.top + spot.height * (upright ? 0.5 : 0.46), wide: Math.min(spot.width * 0.97, spot.height * (upright ? 1.35 : 2)) } : null;
       setIndex(Math.round(progress));
     };
     measure();
@@ -95,22 +100,23 @@ export default function Work({ flat }) {
     return () => timers.forEach(clearTimeout);
   }, [project.id, reduce, point]);
 
-  const drag = useRef(null);
+  const turn = useTurn(live.work, 'drag', 0.009);
+  const swirl = useTurn(live.work, 'swirl', 0.006, event => { const i = live.work.pick?.(event.clientX, event.clientY) ?? -1; if (i >= 0) go(i); });
+  const aim = over => event => { live.work.aiming = over && event.pointerType === 'mouse'; };
   const Icon = icons[project.icon];
   return <section id="work" className="work">
     <div className="work-head shell">
       <RevealText>Things I’ve launched</RevealText>
-      <FadeUp as="p" className="lede">Nine projects, now in orbit. Scroll to fly past them, or pick one from the list.</FadeUp>
+      <FadeUp as="p" className="lede">Nine projects, now in orbit. {flat ? 'Scroll to fly past them, or pick one from the list.' : 'Give them a spin, pick one, or scroll to fly past them all.'}</FadeUp>
+      {!flat && <div className="work-ring" ref={circle} data-cursor="Pick" aria-hidden="true" {...swirl} onPointerEnter={aim(true)} onPointerLeave={aim(false)} />}
     </div>
 
     <div id="work-stage" className="work-stage" ref={wrap} style={{ '--steps': last + REST * 2, '--step': STEP }}>
       <div className="work-pin" style={{ '--tone': project.color }}>
-        <div className="work-grab" data-cursor={flat ? undefined : 'Turn'} aria-hidden="true"
-          onPointerDown={event => { drag.current = event.clientX; event.currentTarget.setPointerCapture(event.pointerId); }}
-          onPointerMove={event => { if (drag.current === null) return; live.work.drag += (event.clientX - drag.current) * 0.009; drag.current = event.clientX; }}
-          onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+        <div className="work-grab" data-cursor={flat ? undefined : 'Turn'} aria-hidden="true" {...turn}>
           {flat && <span className="work-flat"><Icon size={96} strokeWidth={1.1} /></span>}
         </div>
+        <span className="work-ticks" aria-hidden="true">{list.map((item, i) => <i key={item.id} className={i === index ? 'on' : ''} />)}</span>
         <div className="work-side">
           <div className="filters" role="group" aria-label="Filter projects">
             {filters.map(item => <button type="button" key={item} className={filter === item ? 'filter active' : 'filter'} aria-pressed={filter === item} onClick={() => choose(item)}>{item} <small>{projects.filter(entry => item === 'All' || entry.filter === item).length}</small></button>)}

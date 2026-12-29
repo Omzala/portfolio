@@ -90,6 +90,21 @@ const STAR_FRAGMENT = /* glsl */`
   }
 `;
 
+// A shooting star: a strip between two directions in the sky, a couple of pixels wide at its head and nothing at its tail.
+const STREAK_VERTEX = /* glsl */`
+  uniform vec3 uFrom, uTo; uniform float uRun, uAspect;
+  varying vec2 vAt; varying float vLight;
+  vec4 along(float s) { return projectionMatrix * mat4(mat3(viewMatrix)) * vec4(normalize(mix(uFrom, uTo, s)), 1.0); }
+  void main() {
+    float head = uRun * 1.35, tail = max(0.0, head - 0.35); head = min(head, 1.0);
+    vec4 a = along(tail), b = along(head), at = mix(a, b, position.x);
+    vec2 way = normalize((b.xy / b.w - a.xy / a.w) * vec2(uAspect, 1.0) + 1e-5);
+    at.xy += vec2(-way.y / uAspect, way.x) * position.y * 0.0034 * at.w;
+    vAt = position.xy; vLight = smoothstep(0.0, 0.12, uRun) * (1.0 - smoothstep(0.6, 1.0, uRun));
+    gl_Position = at.xyww;
+  }
+`;
+
 export function createSky({ moonMap, cloudDetail, starCount = 2200 }) {
   const uniforms = {
     uHorizon: { value: new THREE.Color() }, uBand: { value: new THREE.Color() }, uUpper: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() },
@@ -127,5 +142,26 @@ export function createSky({ moonMap, cloudDetail, starCount = 2200 }) {
   }));
   stars.renderOrder = 11;
   stars.frustumCulled = false;
-  return { dome, stars, uniforms, starUniforms };
+
+  const run = { uFrom: { value: new THREE.Vector3() }, uTo: { value: new THREE.Vector3() }, uRun: { value: 0 }, uAspect: { value: 1 } };
+  const strip = new THREE.BufferGeometry();
+  strip.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
+  strip.setIndex([0, 1, 2, 0, 2, 3]);
+  const streak = new THREE.Mesh(strip, new THREE.ShaderMaterial({
+    uniforms: run, vertexShader: STREAK_VERTEX, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    fragmentShader: 'varying vec2 vAt; varying float vLight; void main() { gl_FragColor = vec4(0.86, 0.91, 1.0, vLight * vAt.x * vAt.x * exp(-vAt.y * vAt.y * 3.0)); }',
+  }));
+  streak.renderOrder = 12;
+  streak.frustumCulled = false;
+  let wait = 3;
+  // One crosses the upper sky every few seconds. `dt` of 0 means there are no stars to go with it.
+  const shoot = dt => {
+    if (!dt) { streak.visible = false; return; }
+    if (streak.visible) { run.uRun.value += dt / 0.95; if (run.uRun.value >= 1) { streak.visible = false; wait = 3.5 + Math.random() * 6; } return; }
+    if ((wait -= dt) > 0) return;
+    const x = (Math.random() * 1.5 - 0.75) * 0.34 * run.uAspect.value, y = 0.1 + Math.random() * 0.2, way = Math.random() < 0.5 ? -1 : 1, long = 0.12 + Math.random() * 0.14;
+    run.uFrom.value.set(x, y, -1); run.uTo.value.set(x + way * long, y - long * (0.35 + Math.random() * 0.5), -1); run.uRun.value = 0;
+    streak.visible = true;
+  };
+  return { dome, stars, streak, shoot, run, uniforms, starUniforms };
 }
